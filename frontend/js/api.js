@@ -6,7 +6,7 @@
 const API_BASE_URL = (
   window.AGRITWIN_CONFIG?.apiBaseUrl ||
   localStorage.getItem("agritwin_api_base_url") ||
-  "http://127.0.0.1:5000"
+  (window.location.protocol.startsWith("http") ? window.location.origin : "http://127.0.0.1:5000")
 ).replace(/\/$/, "");
 
 function apiUrl(path) {
@@ -55,21 +55,21 @@ async function loadFarmContext(forceRefresh = false) {
           payload.error || `Farm context request failed (${response.status}).`,
         );
       }
-      if (
-        rawLatitude == null ||
-        rawLatitude === "" ||
-        rawLongitude == null ||
-        rawLongitude === "" ||
-        !Number.isFinite(latitude) ||
-        !Number.isFinite(longitude)
-      ) {
-        throw new Error(
-          "Backend FarmContext did not include valid farm coordinates.",
-        );
-      }
+      const hasCoords =
+        rawLatitude != null &&
+        rawLatitude !== "" &&
+        rawLongitude != null &&
+        rawLongitude !== "" &&
+        Number.isFinite(latitude) &&
+        Number.isFinite(longitude);
 
-      location.latitude = latitude;
-      location.longitude = longitude;
+      if (hasCoords) {
+        location.latitude = latitude;
+        location.longitude = longitude;
+      } else {
+        location.latitude = null;
+        location.longitude = null;
+      }
       context.location = location;
       activeFarmContext = context;
 
@@ -77,34 +77,39 @@ async function loadFarmContext(forceRefresh = false) {
         FarmState.setFromBackend(context);
       }
 
-      // Keep legacy display integrations synchronized, but never read these as authority.
+      // Keep display cache synchronized with server state (clear stale coords if no optional location is set)
       try {
-        const name =
-          location.locality ||
-          location.city ||
-          location.place_name ||
-          (Number.isFinite(latitude) && Number.isFinite(longitude)
-            ? `Farm (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
-            : "Farm Location");
-        localStorage.setItem("farmLatitude", String(latitude));
-        localStorage.setItem("farmLongitude", String(longitude));
-        localStorage.setItem("farmLocationName", name);
-        localStorage.setItem(
-          "farmLocation",
-          JSON.stringify({
-            latitude,
-            longitude,
-            name,
-            display_name: location.place_name || name,
-            source: location.source || "Backend FarmContext",
-            confirmed: true,
-          }),
-        );
+        if (hasCoords) {
+          const name =
+            location.locality ||
+            location.city ||
+            location.place_name ||
+            `Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+          localStorage.setItem("farmLatitude", String(latitude));
+          localStorage.setItem("farmLongitude", String(longitude));
+          localStorage.setItem("farmLocationName", name);
+          localStorage.setItem(
+            "farmLocation",
+            JSON.stringify({
+              latitude,
+              longitude,
+              name,
+              display_name: location.place_name || name,
+              source: location.source || "Optional Location",
+              confirmed: true,
+            }),
+          );
+        } else {
+          localStorage.removeItem("farmLatitude");
+          localStorage.removeItem("farmLongitude");
+          localStorage.removeItem("farmLocationName");
+          localStorage.removeItem("farmLocation");
+        }
       } catch (storageError) {
-        console.warn("Farm location cache update failed:", storageError);
+        console.warn("Location cache update failed:", storageError);
       }
 
-      return { success: true, data: context };
+      return { success: true, hasLocation: hasCoords, data: context };
     } catch (error) {
       return {
         success: false,
@@ -511,11 +516,26 @@ const API = {
     };
   },
 
-  getWeatherForecast: async function (days = 7) {
-    return {
-      success: false,
-      error: "Weather forecast is not available from the backend.",
-    };
+  getWeatherForecast: async function (lat = null, lon = null) {
+    try {
+      let targetLat = lat;
+      let targetLon = lon;
+      if (targetLat == null || targetLon == null || isNaN(parseFloat(targetLat)) || isNaN(parseFloat(targetLon))) {
+        const coordinates = getFarmCoordinates();
+        if (!coordinates)
+          return { success: false, error: "Farm location is unavailable." };
+        targetLat = coordinates.latitude;
+        targetLon = coordinates.longitude;
+      }
+      const res = await apiFetch(
+        `/api/weather/forecast?lat=${encodeURIComponent(targetLat)}&lon=${encodeURIComponent(targetLon)}`,
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) return data;
+      return { success: false, error: data.error || "Weather forecast is unavailable." };
+    } catch (e) {
+      return { success: false, error: "Unable to connect to weather forecast service." };
+    }
   },
 
   // ==================== Soil APIs ====================
@@ -622,75 +642,84 @@ const API = {
     };
   },
 
-  // ==================== Explainable AI APIs ====================
+  // ==================== Farm Management & Soil/Satellite APIs ====================
 
-  /**
-   * Get XAI contributing factors & model attribution
-   */
-  getExplainableAI: async function (farmContext = null) {
+  getFarms: async function () {
     try {
-      const pred = await this.getPrediction(farmContext);
-      if (pred && pred.success) {
-        return {
-          success: true,
-          data: {
-            features: pred.factors || [],
-            risks: pred.risks || {},
-            data_used: pred.data_used || [],
-            model_attribution: pred.model_attribution || {},
-            timestamp: pred.timestamp || new Date().toISOString(),
-          },
-        };
-      }
+      const res = await apiFetch("/api/farms");
+      return await res.json();
     } catch (e) {
-      console.warn("ExplainableAI error:", e);
+      return { success: false, farms: [], error: e.message };
     }
-    return {
-      success: false,
-      error: "Explainable AI data currently unavailable.",
-    };
   },
 
-  // ==================== Recommendations APIs ====================
-
-  /**
-   * Get dynamic agricultural recommendations synthesized from active FarmContext + ICAR retrieval
-   * @param {object} [farmContext]
-   * @param {string} [language]
-   * @returns {Promise}
-   */
-  getRecommendations: async function (farmContext = null, language = "en") {
+  createFarm: async function (farmPayload) {
     try {
-      const activeCtx =
-        farmContext ||
-        (typeof FarmState !== "undefined" ? FarmState.get() : null);
-      const res = await apiFetch("/api/recommendations/generate", {
+      const res = await apiFetch("/api/farms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ farm_context: activeCtx, language: language }),
+        body: JSON.stringify(farmPayload),
       });
-      if (res.ok) {
-        const data = await res.json();
-        return data;
-      }
+      return await res.json();
     } catch (e) {
-      console.warn("Error fetching recommendations API:", e);
+      return { success: false, error: e.message };
     }
+  },
 
-    return {
-      success: false,
-      error:
-        "Unable to generate dynamic recommendations. Please check the backend connection.",
-    };
+  selectFarm: async function (farmId) {
+    try {
+      const res = await apiFetch(`/api/farms/${encodeURIComponent(farmId)}/select`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  },
+
+  getDigitalTwinState: async function () {
+    try {
+      const res = await apiFetch("/api/digital-twin/state");
+      return await res.json();
+    } catch (e) {
+      return { success: false, error: "Unable to load Digital Twin state." };
+    }
+  },
+
+  getSatelliteObservations: async function () {
+    try {
+      const res = await apiFetch("/api/satellite/observations");
+      return await res.json();
+    } catch (e) {
+      return { success: false, observations: [] };
+    }
+  },
+
+  getSoilMeasurements: async function () {
+    try {
+      const res = await apiFetch("/api/soil/measurements");
+      return await res.json();
+    } catch (e) {
+      return { success: false, measurements: [] };
+    }
+  },
+
+  saveSoilMeasurement: async function (measurement) {
+    try {
+      const res = await apiFetch("/api/soil/measurements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(measurement),
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
   },
 
   /**
    * Evaluate a What-If farm simulation scenario against ICAR agricultural evidence
-   * @param {string} scenario
-   * @param {number} [moistureDelta]
-   * @param {number} [tempDelta]
-   * @param {object} [farmContext]
-   * @returns {Promise}
    */
   runSimulation: async function (
     scenario,
@@ -802,6 +831,7 @@ const API = {
     question,
     farmContext = null,
     language = "en",
+    conversationId = null,
   ) {
     if (!question || !question.trim()) {
       return {
@@ -828,6 +858,9 @@ const API = {
         language: language || "en",
         selected_language: language || "en",
       };
+      if (conversationId) {
+        payload.conversation_id = conversationId;
+      }
       payload.farm_context = authoritativeContext;
 
       const response = await apiFetch("/api/rag/chat", {
@@ -875,9 +908,13 @@ const API = {
       // Successful 200 response
       return {
         success: data.success !== false,
+        conversation_id: data.conversation_id || null,
+        conversation_title: data.conversation_title || null,
         query: data.query || question,
         answer: data.answer || "No response received.",
         sources: Array.isArray(data.sources) ? data.sources : [],
+        intents: Array.isArray(data.intents) ? data.intents : [],
+        data_sources: Array.isArray(data.data_sources) ? data.data_sources : [],
         farm_context_used: Boolean(data.farm_context_used),
         farm_context: data.farm_context || null,
         provenance: data.provenance || null,
@@ -929,61 +966,113 @@ const API = {
     return { success: false, error: "Digital Twin state unavailable." };
   },
 
-  // ==================== Reports APIs ====================
+  // ==================== Conversations & Chat-Based Reports APIs ====================
 
-  /**
-   * Generate report based on live FarmState
-   */
-  generateReport: async function (reportType) {
-    return {
-      success: false,
-      error: "Report generation is not available from the backend.",
-    };
-  },
-
-  /**
-   * Download report
-   */
-  downloadReport: async function (reportType) {
-    return {
-      success: false,
-      error: "Report downloads are not available from the backend.",
-    };
-  },
-
-  // ==================== Settings APIs ====================
-
-  /**
-   * Get user settings
-   */
-  getUserSettings: async function () {
-    return {
-      success: false,
-      error: "User settings are not available from the backend.",
-    };
-  },
-
-  /**
-   * Update user settings
-   */
-  updateUserSettings: async function (settings) {
-    return {
-      success: false,
-      error: "User settings are not available from the backend.",
-    };
-  },
-
-  /**
-   * Update user profile
-   */
-  updateUserProfile: async function (profileData) {
-    if (typeof FarmState !== "undefined") {
-      FarmState.updateProfile(profileData);
+  getConversations: async function () {
+    try {
+      const response = await apiFetch("/api/conversations");
+      return await response.json();
+    } catch (error) {
+      return { success: false, conversations: [], error: error.message };
     }
-    return {
-      success: false,
-      error: "Profile persistence is not available from the backend.",
-    };
+  },
+
+  createConversation: async function (title = "Agronomic Consultation", language = "en") {
+    try {
+      const response = await apiFetch("/api/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, language }),
+      });
+      return await response.json();
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  },
+
+  getConversation: async function (conversationId) {
+    try {
+      const response = await apiFetch(`/api/conversations/${conversationId}`);
+      return await response.json();
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  },
+
+  previewConversationReport: async function (conversationId) {
+    try {
+      const response = await apiFetch("/api/reports/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversation_id: conversationId }),
+      });
+      return await response.json();
+    } catch (error) {
+      return { success: false, error: "Network error previewing conversation report." };
+    }
+  },
+
+  generateReport: async function (conversationId, forceNew = false) {
+    try {
+      const response = await apiFetch("/api/reports/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversation_id: conversationId, force_new: forceNew }),
+      });
+      return await response.json();
+    } catch (error) {
+      return { success: false, error: "Network error generating conversation report." };
+    }
+  },
+
+  getReportsHistory: async function () {
+    try {
+      const response = await apiFetch("/api/reports/history");
+      return await response.json();
+    } catch (error) {
+      return { success: false, reports: [] };
+    }
+  },
+
+  getReportById: async function (reportId) {
+    try {
+      const response = await apiFetch(`/api/reports/${reportId}`);
+      return await response.json();
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  },
+
+  getReportConversation: async function (reportId) {
+    try {
+      const response = await apiFetch(`/api/reports/${reportId}/conversation`);
+      return await response.json();
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  },
+
+  deleteReport: async function (reportId) {
+    try {
+      const response = await apiFetch(`/api/reports/${reportId}`, {
+        method: "DELETE",
+      });
+      return await response.json();
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  },
+
+  // ==================== Settings & System Status APIs ====================
+
+  getSystemStatus: async function (probe = false) {
+    try {
+      const url = probe ? "/api/system/status?probe=1" : "/api/system/status";
+      const res = await apiFetch(url);
+      return await res.json();
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
   },
 };
 
@@ -1008,7 +1097,7 @@ API.getFarmContext = async function (customCrop = null) {
   const cropState = farmState?.crop || {};
 
   const crop = {
-    name: customCrop?.name || cropState.name || "Rice",
+    name: customCrop?.name || cropState.name || null,
     variety: customCrop?.variety || cropState.variety || null,
     growth_stage:
       customCrop?.growth_stage ||
@@ -1148,6 +1237,15 @@ API.getDiseaseStatus = async function () {
   }
 };
 
+API.getLatestPrediction = async function () {
+  try {
+    const response = await apiFetch("/api/prediction/latest");
+    return await response.json();
+  } catch (error) {
+    return { success: false, evaluated: false, assessment_status: "failed", error: error.message };
+  }
+};
+
 API.getPrediction = async function (farmContext = null) {
   try {
     const payload = farmContext || (window.FarmState ? window.FarmState.get() : null);
@@ -1161,12 +1259,13 @@ API.getPrediction = async function (farmContext = null) {
     console.error("API.getPrediction error:", error);
     return {
       success: false,
+      assessment_status: "failed",
       error: "Network error fetching farm risk assessment.",
       risks: {
-        irrigation_risk: "UNAVAILABLE",
-        crop_stress_risk: "UNAVAILABLE",
-        disease_risk: "UNAVAILABLE",
-        overall_farm_risk: "UNAVAILABLE",
+        irrigation_risk: "INSUFFICIENT_DATA",
+        crop_stress_risk: "INSUFFICIENT_DATA",
+        disease_risk: "INSUFFICIENT_DATA",
+        overall_farm_risk: "INSUFFICIENT_DATA",
       },
     };
   }
@@ -1174,22 +1273,33 @@ API.getPrediction = async function (farmContext = null) {
 
 API.getFarmRisk = API.getPrediction;
 
-API.getRecommendations = async function (farmContext = null) {
+API.getLatestMlEvaluation = async function () {
   try {
-    const payload = farmContext || (window.FarmState ? window.FarmState.get() : null);
-    const response = await apiFetch("/api/recommendations/generate", {
+    const response = await apiFetch("/api/evaluation/ml/latest");
+    return await response.json();
+  } catch (error) {
+    return { success: false, evaluated: false, error: error.message };
+  }
+};
+
+API.runMlEvaluation = async function () {
+  try {
+    const response = await apiFetch("/api/evaluation/ml/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ farm_context: payload }),
     });
     return await response.json();
   } catch (error) {
-    console.error("API.getRecommendations error:", error);
-    return {
-      success: false,
-      cards: [],
-      error: "Network error retrieving recommendations.",
-    };
+    return { success: false, error: error.message };
+  }
+};
+
+API.getLatestRagEvaluation = async function () {
+  try {
+    const response = await apiFetch("/api/evaluation/benchmark");
+    return await response.json();
+  } catch (error) {
+    return { success: false, evaluated: false, error: error.message };
   }
 };
 
@@ -1247,13 +1357,25 @@ API.refreshFarmTelemetry = async function () {
   }
 };
 
-API.generateReport = async function (farmContext = null) {
+API.previewConversationReport = async function (conversationId) {
   try {
-    const payload = farmContext || (window.FarmState ? window.FarmState.get() : null);
+    const response = await apiFetch("/api/reports/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conversation_id: conversationId }),
+    });
+    return await response.json();
+  } catch (error) {
+    return { success: false, error: "Network error previewing conversation report." };
+  }
+};
+
+API.generateReport = async function (conversationId, forceNew = false) {
+  try {
     const response = await apiFetch("/api/reports/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ farm_context: payload }),
+      body: JSON.stringify({ conversation_id: conversationId, force_new: forceNew }),
     });
     return await response.json();
   } catch (error) {
@@ -1268,6 +1390,68 @@ API.getReportsHistory = async function () {
     return await response.json();
   } catch (error) {
     return { success: false, reports: [] };
+  }
+};
+
+API.deleteReport = async function (reportId) {
+  try {
+    const response = await apiFetch(`/api/reports/${reportId}`, { method: "DELETE" });
+    return await response.json();
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+API.getDashboardActivity = async function () {
+  try {
+    const response = await apiFetch("/api/dashboard/activity");
+    return await response.json();
+  } catch (error) {
+    return { success: false, activities: [], reports_count: 0 };
+  }
+};
+
+API.getLatestRiskAssessment = async function () {
+  try {
+    const response = await apiFetch("/api/prediction/latest");
+    return await response.json();
+  } catch (error) {
+    return { success: false, evaluated: false };
+  }
+};
+
+API.updateAccountProfile = async function (payload) {
+  try {
+    const response = await apiFetch("/api/account/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return await response.json();
+  } catch (error) {
+    return { success: false, error: "Network error updating profile." };
+  }
+};
+
+API.changeAccountPassword = async function (payload) {
+  try {
+    const response = await apiFetch("/api/account/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return await response.json();
+  } catch (error) {
+    return { success: false, error: "Network error updating password." };
+  }
+};
+
+API.getAccountActivity = async function () {
+  try {
+    const response = await apiFetch("/api/account/activity");
+    return await response.json();
+  } catch (error) {
+    return { success: false, login_activity: [] };
   }
 };
 

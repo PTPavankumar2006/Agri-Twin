@@ -1,7 +1,7 @@
 /**
  * AgriTwin-RAG — Crop Disease Diagnostic Module (js/crop-disease.js)
  * Manages image upload, client-side validation, neural model inference,
- * Grad-CAM visual attention mapping, ICAR RAG synthesis, and FarmState synchronization.
+ * ICAR RAG synthesis, and FarmState synchronization.
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -31,11 +31,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const lowConfidenceThresholdText = document.getElementById("lowConfidenceThresholdText");
   const healthyCropAlert = document.getElementById("healthyCropAlert");
   const topPredictionsContainer = document.getElementById("topPredictionsContainer");
-
-  // XAI Elements
-  const xaiSection = document.getElementById("xaiSection");
-  const gradcamOriginalImg = document.getElementById("gradcamOriginalImg");
-  const gradcamOverlayImg = document.getElementById("gradcamOverlayImg");
 
   // Farm Context Elements
   const farmContextSection = document.getElementById("farmContextSection");
@@ -97,8 +92,7 @@ document.addEventListener("DOMContentLoaded", () => {
           `• Architecture: ${status.model_architecture || "PyTorch MobileNetV2"}\n` +
           `• Target Crop: ${status.target_crop || "Rice"}\n` +
           `• Classes (${status.classes_count || 5}): ${(status.classes || []).join(", ")}\n` +
-          `• Low Confidence Threshold: ${(status.low_confidence_threshold || 0.6) * 100}%\n` +
-          `• Grad-CAM Visual Attention: ${status.gradcam_supported ? "Active" : "Unavailable"}`
+          `• Low Confidence Threshold: ${(status.low_confidence_threshold || 0.6) * 100}%`
         );
       } catch (err) {
         alert("Unable to query disease model status.");
@@ -265,9 +259,6 @@ document.addEventListener("DOMContentLoaded", () => {
         // Render Prediction Results
         renderPredictionResult(data);
 
-        // Render Explainable AI (Grad-CAM)
-        renderXAISegment(data);
-
         // Update Farm Context & Digital Twin
         renderFarmContextSegment(data);
 
@@ -281,7 +272,9 @@ document.addEventListener("DOMContentLoaded", () => {
             is_healthy: data.is_healthy,
             is_low_confidence: data.is_low_confidence,
             top_predictions: data.top_predictions,
+            image_metadata: data.image_metadata || null,
             model_name: data.model_name,
+            model_version: data.model_version,
             timestamp: new Date().toISOString(),
           });
         }
@@ -375,18 +368,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function renderXAISegment(data) {
-    if (!xaiSection) return;
-
-    if (data.gradcam && data.gradcam.supported && data.gradcam.image_data) {
-      xaiSection.classList.remove("d-none");
-      gradcamOriginalImg.src = leafImagePreview.src;
-      gradcamOverlayImg.src = data.gradcam.image_data;
-    } else {
-      xaiSection.classList.add("d-none");
-    }
-  }
-
   function renderFarmContextSegment(data) {
     if (!farmContextSection || !farmContextPillsGrid) return;
     farmContextSection.classList.remove("d-none");
@@ -408,37 +389,37 @@ document.addEventListener("DOMContentLoaded", () => {
       {
         icon: "fas fa-seedling text-success",
         label: "Crop & Variety",
-        val: `${crop.name || "Rice"}${crop.variety ? " (" + crop.variety + ")" : ""}`,
+        val: crop.name ? `${crop.name}${crop.variety ? " (" + crop.variety + ")" : ""}` : "Not configured",
       },
       {
         icon: "fas fa-clock text-warning",
         label: "Growth Stage",
-        val: crop.growth_stage || crop.growthStage || "Vegetative Stage",
+        val: crop.growth_stage || crop.growthStage || "Not configured",
       },
       {
         icon: "fas fa-temperature-high text-danger",
         label: "Temperature",
-        val: weather.temperature !== null ? `${weather.temperature}°C` : "Unavailable",
+        val: weather.temperature !== null && weather.temperature !== undefined ? `${weather.temperature}°C` : "Unavailable",
       },
       {
         icon: "fas fa-tint text-primary",
         label: "Air Humidity",
-        val: weather.humidity !== null ? `${weather.humidity}%` : "Unavailable",
+        val: weather.humidity !== null && weather.humidity !== undefined ? `${weather.humidity}%` : "Unavailable",
       },
       {
         icon: "fas fa-cloud-rain text-info",
         label: "Rainfall",
-        val: weather.rainfall !== null ? `${weather.rainfall} mm` : "0 mm",
+        val: weather.rainfall !== null && weather.rainfall !== undefined ? `${weather.rainfall} mm` : "Unavailable",
       },
       {
         icon: "fas fa-water text-teal",
         label: "Soil Moisture",
-        val: soil.moisture !== null ? `${soil.moisture}%` : "Unavailable",
+        val: soil.moisture !== null && soil.moisture !== undefined ? `${soil.moisture}%` : "Unavailable",
       },
       {
         icon: "fas fa-satellite text-emerald",
         label: "Sentinel-2 NDVI",
-        val: sat.ndvi !== null ? `${sat.ndvi}` : "Unavailable",
+        val: sat.ndvi !== null && sat.ndvi !== undefined ? `${sat.ndvi}` : "Unavailable",
       },
     ];
 

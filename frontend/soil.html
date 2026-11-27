@@ -109,12 +109,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -133,12 +127,6 @@
               <a href="evaluation.html" class="nav-item">
                 <i class="fas fa-chart-line nav-icon"></i>
                 <span class="nav-label">Model Evaluation</span>
-              </a>
-            </li>
-            <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
               </a>
             </li>
             <li>
@@ -210,10 +198,6 @@
               <i class="fas fa-map-marker-alt text-success"></i>
               <span id="topbarLocationText">Set Farm Location</span>
             </a>
-            <button class="topbar-icon-btn" title="Notifications">
-              <i class="far fa-bell"></i>
-              <span class="notification-dot"></span>
-            </button>
             <div class="topbar-user-dropdown-wrap" id="userMenuWrapper">
               <button
                 class="topbar-user-btn"
@@ -346,13 +330,20 @@
                 >
               </div>
             </div>
-            <span
-              class="badge bg-success-subtle text-success px-3 py-2 border"
-              id="soilStatusBadge"
-            >
-              <i class="fas fa-check-circle me-1"></i> Gridded Soil Profile
-              Linked
-            </span>
+            <div class="d-flex align-items-center gap-2">
+              <span class="badge bg-light text-dark border" id="soilCollectionDateBadge">
+                <i class="fas fa-clock me-1"></i> Collected: --
+              </span>
+              <span
+                class="badge bg-secondary-subtle text-dark px-3 py-2 border"
+                id="soilStatusBadge"
+              >
+                <i class="fas fa-spinner fa-spin me-1"></i> Loading Soil Profile...
+              </span>
+              <button class="btn btn-sm btn-outline-success fw-semibold" data-bs-toggle="modal" data-bs-target="#addSoilTestModal">
+                <i class="fas fa-plus me-1"></i> Record Lab / Sensor Test
+              </button>
+            </div>
           </div>
 
           <!-- 4 Core Soil KPI Cards -->
@@ -587,18 +578,13 @@
                   </div>
                 </div>
 
-                <!-- Agronomic Disclaimer Box -->
                 <div class="p-3 bg-light rounded-3 border">
                   <div class="fw-bold text-dark small mb-1">
                     <i class="fas fa-seedling text-success me-1"></i> Agronomic
                     Stoichiometry & NPK Transparency
                   </div>
                   <p class="text-muted small mb-2" style="font-size: 0.8rem">
-                    ISRIC SoilGrids provides spatial modelled predictions of
-                    <strong>Total Nitrogen</strong>. Synthetic
-                    immediately-available phosphorus (P) and potassium (K)
-                    fertilizer stoichiometry are not modelled by SoilGrids and
-                    require dedicated field soil testing.
+                    ISRIC SoilGrids provides spatially modelled predictions (<strong>External Modelled</strong>) for pH, water content, organic carbon, total nitrogen, CEC, bulk density, and texture. Soil temperature, electrical conductivity (EC), available phosphorus (P), and available potassium (K) require direct field sensors or laboratory soil tests (<strong>Measured</strong>).
                   </p>
                   <a
                     href="assistant.html"
@@ -610,44 +596,97 @@
             </div>
           </div>
 
-          <!-- Soil Image Scanner Dropzone (Honest Feature) -->
+          <!-- Complete Soil Parameters Matrix (Measured vs External vs Unavailable) -->
           <section class="app-panel">
             <div class="panel-header-row">
               <div class="panel-title">
-                <i class="fas fa-camera text-primary"></i> Field Soil Sample
-                Computer Vision Scanner
+                <i class="fas fa-table text-success"></i> Complete Farm Soil Parameter Registry
               </div>
-              <span class="badge bg-secondary-subtle text-secondary"
-                >Vision Pipeline Integration Phase</span
-              >
+              <span class="badge bg-light text-dark border" id="soilRegistryFarmBadge">Selected Farm</span>
             </div>
 
-            <div
-              class="p-4 rounded-3 text-center border border-dashed bg-light"
-            >
-              <i
-                class="fas fa-cloud-upload-alt text-muted mb-2"
-                style="font-size: 2.5rem"
-              ></i>
-              <h6 class="fw-bold text-dark mb-1">
-                Drop soil sample photo or click to browse
-              </h6>
-              <p class="text-muted small mb-3">
-                Upload field soil camera photos for texture, moisture shade, and
-                salinity classification.
-              </p>
-              <button
-                class="btn btn-outline-secondary btn-sm"
-                onclick="
-                  alert(
-                    'Soil computer vision classifier will be active once vision model pipeline is linked.',
-                  )
-                "
-              >
-                <i class="fas fa-upload me-1"></i> Browse Photo Sample
-              </button>
+            <div id="soilUnavailableEmptyState" class="alert alert-secondary text-center d-none mb-3">
+              <i class="fas fa-info-circle me-1"></i> <strong>Soil data not available for this farm.</strong>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table table-hover align-middle small mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th>Parameter</th>
+                    <th>Value</th>
+                    <th>Unit</th>
+                    <th>Origin Type</th>
+                    <th>Source & Collection Date</th>
+                  </tr>
+                </thead>
+                <tbody id="soilParametersTableBody">
+                  <tr>
+                    <td colspan="5" class="text-center text-muted py-3">Loading soil intelligence parameters...</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </section>
+
+          <!-- Modal: Record Measured Field/Lab Soil Test -->
+          <div class="modal fade" id="addSoilTestModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+              <div class="modal-content rounded-4 border-0 shadow">
+                <div class="modal-header border-bottom">
+                  <h5 class="modal-title fw-bold"><i class="fas fa-vial text-success me-2"></i>Record Measured Field / Lab Soil Test</h5>
+                  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="addSoilTestForm">
+                  <div class="modal-body">
+                    <p class="small text-muted mb-3">Enter only verified measurements from a field sensor or laboratory soil test report for the active farm. Leave unmeasured fields blank.</p>
+                    <div class="row g-2">
+                      <div class="col-6">
+                        <label class="form-label small fw-bold">Soil pH</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm" id="measPh" placeholder="e.g. 6.75">
+                      </div>
+                      <div class="col-6">
+                        <label class="form-label small fw-bold">Soil Moisture (%)</label>
+                        <input type="number" step="0.1" class="form-control form-control-sm" id="measMoisture" placeholder="e.g. 34.2">
+                      </div>
+                      <div class="col-6">
+                        <label class="form-label small fw-bold">Soil Temperature (°C)</label>
+                        <input type="number" step="0.1" class="form-control form-control-sm" id="measTemp" placeholder="e.g. 27.4">
+                      </div>
+                      <div class="col-6">
+                        <label class="form-label small fw-bold">Electrical Conductivity (dS/m)</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm" id="measEc" placeholder="e.g. 0.42">
+                      </div>
+                      <div class="col-6">
+                        <label class="form-label small fw-bold">Organic Carbon (g/kg)</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm" id="measSoc" placeholder="e.g. 12.5">
+                      </div>
+                      <div class="col-6">
+                        <label class="form-label small fw-bold">Nitrogen (g/kg)</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm" id="measN" placeholder="e.g. 1.4">
+                      </div>
+                      <div class="col-6">
+                        <label class="form-label small fw-bold">Available Phosphorus (mg/kg)</label>
+                        <input type="number" step="0.1" class="form-control form-control-sm" id="measP" placeholder="e.g. 18.0">
+                      </div>
+                      <div class="col-6">
+                        <label class="form-label small fw-bold">Available Potassium (mg/kg)</label>
+                        <input type="number" step="0.1" class="form-control form-control-sm" id="measK" placeholder="e.g. 145.0">
+                      </div>
+                      <div class="col-12">
+                        <label class="form-label small fw-bold">Measurement Source</label>
+                        <input type="text" class="form-control form-control-sm" id="measSource" value="Field Sensor / Soil Lab Report">
+                      </div>
+                    </div>
+                  </div>
+                  <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success btn-sm fw-bold">Save Measured Values</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
         </main>
       </div>
     </div>
@@ -663,16 +702,17 @@
         const errorMsg = document.getElementById("soilErrorMessage");
 
         const coordsText = document.getElementById("soilCoordsText");
-        if (coordsText) coordsText.textContent = "Loading farm context...";
+        if (coordsText) coordsText.textContent = "Checking optional location...";
         const farmResult = await loadFarmContext();
-        if (!farmResult.success) {
+        const loc = farmResult.data?.location || {};
+        if (!farmResult.success || farmResult.hasLocation === false || loc.latitude == null || loc.longitude == null) {
           if (noLocBanner) noLocBanner.classList.remove("d-none");
           const bannerText = noLocBanner?.querySelector("strong");
           if (bannerText)
-            bannerText.textContent = "Farm context is unavailable.";
+            bannerText.textContent = !farmResult.success ? "Unable to load location context." : "Optional location not set.";
           const bannerDetail = noLocBanner?.querySelector(".small");
-          if (bannerDetail) bannerDetail.textContent = farmResult.error;
-          if (coordsText) coordsText.textContent = "Farm context unavailable";
+          if (bannerDetail) bannerDetail.textContent = !farmResult.success ? farmResult.error : "Select a location on the Location page to fetch live ISRIC SoilGrids 2.0 parameters.";
+          if (coordsText) coordsText.textContent = "Optional location not set";
           return;
         }
 
@@ -785,66 +825,129 @@
           }
 
           // 5. Texture Breakdown
-          const sandVal = typeof s.sand === "number" ? s.sand : 0;
-          const siltVal = typeof s.silt === "number" ? s.silt : 0;
-          const clayVal = typeof s.clay === "number" ? s.clay : 0;
-          const textureClass = data.texture_class || "Clay Loam";
+          const sandVal = typeof s.sand === "number" ? s.sand : null;
+          const siltVal = typeof s.silt === "number" ? s.silt : null;
+          const clayVal = typeof s.clay === "number" ? s.clay : null;
+          const textureClass = data.texture_class || "Unavailable";
 
           const textureBadge = document.getElementById("soilTextureBadge");
           if (textureBadge) textureBadge.textContent = textureClass;
 
           const sandText = document.getElementById("soilSandText");
           const sandBar = document.getElementById("soilSandBar");
-          if (sandText) sandText.textContent = `${sandVal.toFixed(1)}%`;
-          if (sandBar)
-            sandBar.style.width = `${Math.min(100, Math.max(0, sandVal))}%`;
+          if (sandText) sandText.textContent = sandVal !== null ? `${sandVal.toFixed(1)}%` : "--%";
+          if (sandBar) sandBar.style.width = `${sandVal !== null ? Math.min(100, Math.max(0, sandVal)) : 0}%`;
 
           const siltText = document.getElementById("soilSiltText");
           const siltBar = document.getElementById("soilSiltBar");
-          if (siltText) siltText.textContent = `${siltVal.toFixed(1)}%`;
-          if (siltBar)
-            siltBar.style.width = `${Math.min(100, Math.max(0, siltVal))}%`;
+          if (siltText) siltText.textContent = siltVal !== null ? `${siltVal.toFixed(1)}%` : "--%";
+          if (siltBar) siltBar.style.width = `${siltVal !== null ? Math.min(100, Math.max(0, siltVal)) : 0}%`;
 
           const clayText = document.getElementById("soilClayText");
           const clayBar = document.getElementById("soilClayBar");
-          if (clayText) clayText.textContent = `${clayVal.toFixed(1)}%`;
-          if (clayBar)
-            clayBar.style.width = `${Math.min(100, Math.max(0, clayVal))}%`;
+          if (clayText) clayText.textContent = clayVal !== null ? `${clayVal.toFixed(1)}%` : "--%";
+          if (clayBar) clayBar.style.width = `${clayVal !== null ? Math.min(100, Math.max(0, clayVal)) : 0}%`;
 
-          const textureInterp = document.getElementById(
-            "soilTextureInterpretation",
-          );
+          const textureInterp = document.getElementById("soilTextureInterpretation");
           if (textureInterp) {
-            textureInterp.textContent = `USDA Texture: ${textureClass} (Sand: ${sandVal.toFixed(1)}%, Silt: ${siltVal.toFixed(1)}%, Clay: ${clayVal.toFixed(1)}%). Excellent nutrient retention and balanced drainage profile for crop root establishment.`;
+            textureInterp.textContent =
+              sandVal !== null && siltVal !== null && clayVal !== null
+                ? `USDA Texture: ${textureClass} (Sand: ${sandVal.toFixed(1)}%, Silt: ${siltVal.toFixed(1)}%, Clay: ${clayVal.toFixed(1)}%).`
+                : "Soil granulometry data is unavailable for this farm.";
           }
 
           // 6. Total Nitrogen & Bulk Density
-          const nitrogenVal =
-            typeof s.total_nitrogen === "number" ? s.total_nitrogen : null;
+          const nitrogenVal = typeof s.total_nitrogen === "number" ? s.total_nitrogen : null;
           const nText = document.getElementById("soilNitrogenText");
           const nBar = document.getElementById("soilNitrogenBar");
           if (nText) {
-            nText.textContent =
-              nitrogenVal !== null
-                ? `${nitrogenVal.toFixed(2)} g/kg (${(nitrogenVal * 1000).toFixed(0)} mg/kg)`
-                : "--";
+            nText.textContent = nitrogenVal !== null ? `${nitrogenVal.toFixed(2)} g/kg (${(nitrogenVal * 1000).toFixed(0)} mg/kg)` : "--";
           }
-          if (nBar && nitrogenVal !== null) {
-            nBar.style.width = `${Math.min(100, (nitrogenVal / 4.0) * 100)}%`;
-          }
+          if (nBar) nBar.style.width = nitrogenVal !== null ? `${Math.min(100, (nitrogenVal / 4.0) * 100)}%` : "0%";
 
-          const bdodVal =
-            typeof s.bulk_density === "number" ? s.bulk_density : null;
+          const bdodVal = typeof s.bulk_density === "number" ? s.bulk_density : null;
           const bdodText = document.getElementById("soilBulkDensityText");
           const bdodBar = document.getElementById("soilBulkDensityBar");
           if (bdodText) {
-            bdodText.textContent =
-              bdodVal !== null
-                ? `${bdodVal.toFixed(2)} kg/dm³ (${(bdodVal * 1000).toFixed(0)} kg/m³)`
-                : "--";
+            bdodText.textContent = bdodVal !== null ? `${bdodVal.toFixed(2)} kg/dm³ (${(bdodVal * 1000).toFixed(0)} kg/m³)` : "--";
           }
-          if (bdodBar && bdodVal !== null) {
-            bdodBar.style.width = `${Math.min(100, (bdodVal / 2.0) * 100)}%`;
+          if (bdodBar) bdodBar.style.width = bdodVal !== null ? `${Math.min(100, (bdodVal / 2.0) * 100)}%` : "0%";
+
+          // 7. Complete Soil Parameter Registry Table (distinguishing Measured vs External Modelled vs Unavailable)
+          const statusBadge = document.getElementById("soilStatusBadge");
+          const dateBadge = document.getElementById("soilCollectionDateBadge");
+          const regFarmBadge = document.getElementById("soilRegistryFarmBadge");
+          const emptyBanner = document.getElementById("soilUnavailableEmptyState");
+          const tbody = document.getElementById("soilParametersTableBody");
+
+          const retrievedAt = data.retrieved_at || new Date().toISOString();
+          if (dateBadge) {
+            dateBadge.innerHTML = `<i class="fas fa-clock me-1"></i> Retrieved: ${new Date(retrievedAt).toLocaleString()}`;
+          }
+          if (regFarmBadge) {
+            regFarmBadge.textContent = farmResult.data.farm_name || farmResult.data.farm_id || "Active Farm";
+          }
+          if (statusBadge) {
+            statusBadge.className = "badge bg-success-subtle text-success px-3 py-2 border";
+            statusBadge.innerHTML = `<i class="fas fa-check-circle me-1"></i> ${data.source || "Soil Profile Linked"}`;
+          }
+
+          const measuredSet = new Set(data.measured_fields || []);
+          const measRec = data.measured_record || {};
+          const measDate = measRec.collected_at ? new Date(measRec.collected_at).toLocaleString() : null;
+          const extDate = retrievedAt ? new Date(retrievedAt).toLocaleString() : "Live";
+
+          function buildOriginBadge(key, val) {
+            if (val === null || val === undefined) {
+              return `<span class="badge bg-secondary-subtle text-secondary border">Unavailable</span>`;
+            }
+            if (measuredSet.has(key)) {
+              return `<span class="badge bg-success text-white">Measured (Field / Lab)</span>`;
+            }
+            return `<span class="badge bg-info-subtle text-dark border">Externally Sourced (Modelled)</span>`;
+          }
+
+          function buildSourceInfo(key, val) {
+            if (val === null || val === undefined) {
+              return "Not yet collected (requires field sensor or soil lab test)";
+            }
+            if (measuredSet.has(key)) {
+              return `${measRec.source_name || "Field / Lab Test"} • ${measDate || "Recorded"}`;
+            }
+            return `${data.source || "ISRIC SoilGrids 2.0"} • ${extDate}`;
+          }
+
+          const rowsSpec = [
+            { key: "ph", label: "Soil pH", val: phVal, unit: "pH" },
+            { key: "moisture", label: "Soil Moisture (33 kPa / Field)", val: waterVal, unit: "%" },
+            { key: "soil_temperature", label: "Soil Temperature", val: s.soil_temperature ?? measRec.soil_temperature ?? null, unit: "°C" },
+            { key: "ec", label: "Electrical Conductivity (EC)", val: s.ec ?? measRec.ec ?? null, unit: "dS/m" },
+            { key: "organic_carbon", label: "Organic Carbon (SOC)", val: socVal, unit: "g/kg" },
+            { key: "nitrogen", label: "Nitrogen (N)", val: nitrogenVal, unit: "g/kg" },
+            { key: "phosphorus", label: "Available Phosphorus (P)", val: s.phosphorus ?? measRec.phosphorus ?? null, unit: "mg/kg" },
+            { key: "potassium", label: "Available Potassium (K)", val: s.potassium ?? measRec.potassium ?? null, unit: "mg/kg" },
+            { key: "texture", label: "USDA Soil Texture", val: textureClass !== "Unavailable" && textureClass !== "Unknown" ? textureClass : null, unit: "Class" },
+            { key: "cec", label: "Cation Exchange Capacity (Fertility Indicator)", val: cecVal, unit: "cmol(+)/kg" },
+            { key: "bulk_density", label: "Bulk Density (Compaction Indicator)", val: bdodVal, unit: "kg/dm³" },
+          ];
+
+          const anyValid = rowsSpec.some((r) => r.val !== null && r.val !== undefined);
+          if (emptyBanner) emptyBanner.classList.toggle("d-none", anyValid);
+          if (tbody) {
+            tbody.innerHTML = rowsSpec
+              .map((r) => {
+                const displayVal = r.val === null || r.val === undefined
+                  ? '<span class="text-muted">Unavailable</span>'
+                  : (typeof r.val === "number" ? `<strong>${r.val.toFixed(2)}</strong>` : `<strong>${r.val}</strong>`);
+                return `<tr>
+                  <td><strong>${r.label}</strong></td>
+                  <td>${displayVal}</td>
+                  <td>${r.unit}</td>
+                  <td>${buildOriginBadge(r.key, r.val)}</td>
+                  <td class="text-muted">${buildSourceInfo(r.key, r.val)}</td>
+                </tr>`;
+              })
+              .join("");
           }
         } catch (err) {
           console.error("Error loading soil data:", err);
@@ -859,13 +962,44 @@
       document.addEventListener("DOMContentLoaded", () => {
         loadRealSoilData();
 
-        // Reactively update soil data when farm coordinates change
+        // Reactively update soil data when farm or coordinates change
+        window.addEventListener("agritwin:farmChanged", () => {
+          loadFarmContext(true).then(() => loadRealSoilData());
+        });
         window.addEventListener("agritwin:locationChanged", () => {
           loadRealSoilData();
         });
         window.addEventListener("farmLocationChanged", () => {
           loadRealSoilData();
         });
+
+        const addSoilForm = document.getElementById("addSoilTestForm");
+        if (addSoilForm) {
+          addSoilForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const payload = {
+              ph: document.getElementById("measPh").value,
+              moisture: document.getElementById("measMoisture").value,
+              soil_temperature: document.getElementById("measTemp").value,
+              ec: document.getElementById("measEc").value,
+              organic_carbon: document.getElementById("measSoc").value,
+              nitrogen: document.getElementById("measN").value,
+              phosphorus: document.getElementById("measP").value,
+              potassium: document.getElementById("measK").value,
+              source_name: document.getElementById("measSource").value,
+            };
+            const res = await API.saveSoilMeasurement(payload);
+            if (res && res.success) {
+              const modalEl = document.getElementById("addSoilTestModal");
+              const m = bootstrap.Modal.getInstance(modalEl);
+              if (m) m.hide();
+              addSoilForm.reset();
+              await loadRealSoilData();
+            } else {
+              alert(res?.error || "Failed to save soil measurement.");
+            }
+          });
+        }
 
         document
           .querySelectorAll(

@@ -1,10 +1,9 @@
 """
-AgriTwin-RAG — Rice Leaf Disease Classification, Grad-CAM & Agricultural Advisory Service.
-Integrates PyTorch model inference, Grad-CAM visual attention mapping,
-ChromaDB ICAR RAG retrieval, FarmContext telemetry, and grounded Groq synthesis.
+AgriTwin-RAG — Rice Leaf Disease Classification & Agricultural Advisory Service.
+Integrates PyTorch model inference, ChromaDB ICAR RAG retrieval,
+FarmContext telemetry, and grounded Groq synthesis.
 """
 
-import base64
 import io
 import json
 import logging
@@ -255,110 +254,11 @@ def preprocess_image_tensor(pil_img: Image.Image) -> torch.Tensor:
     return torch.from_numpy(arr).float().unsqueeze(0)  # (1, 3, 224, 224)
 
 
-def _apply_jet_colormap(gray_array: np.ndarray) -> np.ndarray:
-    """
-    Pure NumPy implementation of Jet colormap for Grad-CAM overlay
-    without requiring matplotlib or opencv.
-    gray_array: 2D array with values in [0, 1].
-    Returns: (H, W, 3) uint8 RGB array.
-    """
-    x = np.clip(gray_array, 0.0, 1.0)
-    
-    # Red component
-    r = np.clip(1.5 - np.abs(4.0 * x - 3.0), 0.0, 1.0)
-    # Green component
-    g = np.clip(1.5 - np.abs(4.0 * x - 2.0), 0.0, 1.0)
-    # Blue component
-    b = np.clip(1.5 - np.abs(4.0 * x - 1.0), 0.0, 1.0)
-    
-    rgb = np.stack([r, g, b], axis=-1)
-    return (rgb * 255).astype(np.uint8)
-
-
-def generate_gradcam_overlay(
-    model: torch.nn.Module,
-    input_tensor: torch.Tensor,
-    original_pil: Image.Image,
-    target_class_idx: int,
-) -> Optional[str]:
-    """
-    Generate authentic Grad-CAM visual attention heatmap for the target class.
-    Returns base64 data URL string or None if not supported.
-    """
-    try:
-        activations = []
-        gradients = []
-
-        # Target the last convolutional layer in MobileNetV2 features
-        target_layer = model.features[-1]
-
-        def forward_hook(module, inp, out):
-            activations.append(out)
-
-        def backward_hook(module, grad_in, grad_out):
-            gradients.append(grad_out[0])
-
-        h1 = target_layer.register_forward_hook(forward_hook)
-        h2 = target_layer.register_full_backward_hook(backward_hook)
-
-        # Forward pass with gradients enabled
-        model.zero_grad()
-        input_var = input_tensor.clone().requires_grad_(True)
-        logits = model(input_var)
-        score = logits[0, target_class_idx]
-        score.backward()
-
-        # Remove hooks
-        h1.remove()
-        h2.remove()
-
-        if not activations or not gradients:
-            return None
-
-        act = activations[0].detach()[0]  # (C, H, W)
-        grad = gradients[0].detach()[0]   # (C, H, W)
-
-        # Global average pooling of gradients -> channel weights
-        weights = torch.mean(grad, dim=(1, 2), keepdim=True)  # (C, 1, 1)
-
-        # Weighted combination of activation maps
-        cam = torch.sum(weights * act, dim=0).cpu().numpy()  # (H, W)
-        cam = np.maximum(cam, 0)  # ReLU
-
-        cam_max = np.max(cam)
-        if cam_max > 0:
-            cam = cam / cam_max
-        else:
-            cam = np.zeros_like(cam)
-
-        # Resize CAM to original image size
-        cam_pil = Image.fromarray((cam * 255).astype(np.uint8)).resize(
-            original_pil.size, resample=Image.BILINEAR
-        )
-        cam_resized = np.array(cam_pil, dtype=np.float32) / 255.0
-
-        # Apply colormap
-        heatmap_rgb = _apply_jet_colormap(cam_resized)
-
-        # Blend with original RGB image (alpha blending)
-        orig_rgb = np.array(original_pil.convert("RGB"))
-        blended = (0.55 * orig_rgb + 0.45 * heatmap_rgb).astype(np.uint8)
-
-        # Encode to PNG Base64
-        out_buf = io.BytesIO()
-        Image.fromarray(blended).save(out_buf, format="JPEG", quality=90)
-        b64_str = base64.b64encode(out_buf.getvalue()).decode("utf-8")
-        return f"data:image/jpeg;base64,{b64_str}"
-    except Exception as e:
-        logger.warning(f"Grad-CAM computation encountered error: {e}")
-        return None
-
-
 def predict_crop_disease(image_bytes: bytes, filename: str = "") -> Dict[str, Any]:
     """
     Perform disease classification on uploaded leaf image.
     Validates image, computes forward pass with real softmax probabilities,
-    identifies top predictions, and generates Grad-CAM visualization.
+    and identifies top predictions.
     """
     start_time = time.time()
 
@@ -459,14 +359,6 @@ def predict_crop_disease(image_bytes: bytes, filename: str = "") -> Dict[str, An
         else f"High-confidence classification of {predicted_disease}."
     )
 
-    # 6. Generate Grad-CAM Attention Map
-    gradcam_b64 = generate_gradcam_overlay(
-        model=model,
-        input_tensor=input_tensor,
-        original_pil=pil_img,
-        target_class_idx=predicted_idx,
-    )
-
     elapsed_ms = round((time.time() - start_time) * 1000, 1)
 
     return {
@@ -493,12 +385,6 @@ def predict_crop_disease(image_bytes: bytes, filename: str = "") -> Dict[str, An
             "height": height,
             "filename": filename or "uploaded_leaf.jpg",
             "size_bytes": len(image_bytes),
-        },
-        "gradcam": {
-            "supported": gradcam_b64 is not None,
-            "image_data": gradcam_b64,
-            "label": "Model attention visualization",
-            "description": "Grad-CAM visual attention mapping highlights leaf regions that influenced the classification network.",
         },
         "provenance": {
             "image_source": "Farmer Uploaded Leaf Image",

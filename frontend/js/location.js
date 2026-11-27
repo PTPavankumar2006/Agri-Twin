@@ -125,17 +125,17 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    // If still no location, default coordinates
+    // Do not invent coordinates. Wait for the farmer to configure or confirm a location.
     if (!activeLocation) {
       activeLocation = {
-        latitude: 9.571529,
-        longitude: 77.675734,
-        name: "Srivilliputhur",
-        display_name: "Srivilliputhur, Virudhunagar District, Tamil Nadu, India",
-        district: "Virudhunagar",
-        state: "Tamil Nadu",
-        country: "India",
-        source: "default",
+        latitude: null,
+        longitude: null,
+        name: null,
+        display_name: null,
+        district: null,
+        state: null,
+        country: null,
+        source: null,
         accuracy: null,
         confirmed: true,
       };

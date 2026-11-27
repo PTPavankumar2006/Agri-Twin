@@ -109,12 +109,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -133,12 +127,6 @@
               <a href="evaluation.html" class="nav-item">
                 <i class="fas fa-chart-line nav-icon"></i>
                 <span class="nav-label">Model Evaluation</span>
-              </a>
-            </li>
-            <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
               </a>
             </li>
             <li>
@@ -198,10 +186,6 @@
               <i class="fas fa-map-marker-alt text-success"></i>
               <span id="topbarLocationText">Set Farm Location</span>
             </a>
-            <button class="topbar-icon-btn" title="Notifications">
-              <i class="far fa-bell"></i>
-              <span class="notification-dot"></span>
-            </button>
             <div class="topbar-user-dropdown-wrap" id="userMenuWrapper">
               <button
                 class="topbar-user-btn"
@@ -251,8 +235,21 @@
               <h2 class="fw-bold text-dark mb-1">FARM RISK & BIOPHYSICAL ASSESSMENT</h2>
               <p class="text-muted mb-0">Context-aware multi-tier farm risk synthesis combining live OpenWeather, ISRIC SoilGrids 2.0, Sentinel-2 NDVI canopy vigor, and ICAR phenological thresholds.</p>
             </div>
-            <span class="badge bg-success-subtle text-success px-3 py-2 border" id="predMethodBadge"><i class="fas fa-check-circle me-1"></i> Rule-based risk assessment (ICAR Agronomic Rules)</span>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <span class="badge bg-secondary-subtle text-dark px-3 py-2 border" id="riskAssessmentStateBadge">
+                <i class="fas fa-hourglass-start me-1"></i> State: Not evaluated
+              </span>
+              <span class="badge bg-success-subtle text-success px-3 py-2 border" id="predMethodBadge">
+                <i class="fas fa-check-circle me-1"></i> Biophysical Risk Engine v1.0
+              </span>
+              <button class="btn btn-success btn-sm fw-bold" id="runRiskAssessmentBtn">
+                <i class="fas fa-play me-1"></i> Run Risk Assessment
+              </button>
+            </div>
           </div>
+
+          <!-- Assessment Status / Missing Data Banner -->
+          <div id="riskStatusAlert" class="alert alert-light border mb-4 d-none small"></div>
 
           <!-- 4 Core AI Risk Cards -->
           <div class="metrics-row-5 mb-4" style="grid-template-columns: repeat(4, 1fr);">
@@ -262,7 +259,7 @@
                 <div class="metric-icon-wrap icon-wrap-rose"><i class="fas fa-tint-slash"></i></div>
               </div>
               <div class="metric-value-row">
-                <span class="metric-big-num" id="predIrrigationRisk">EVALUATING</span>
+                <span class="metric-big-num text-muted" id="predIrrigationRisk">NOT EVALUATED</span>
               </div>
               <div class="metric-status-sub" id="predIrrigationSub">Soil moisture & climate demand</div>
             </div>
@@ -273,7 +270,7 @@
                 <div class="metric-icon-wrap icon-wrap-orange"><i class="fas fa-seedling"></i></div>
               </div>
               <div class="metric-value-row">
-                <span class="metric-big-num" id="predCropStressRisk">EVALUATING</span>
+                <span class="metric-big-num text-muted" id="predCropStressRisk">NOT EVALUATED</span>
               </div>
               <div class="metric-status-sub" id="predCropStressSub">Sentinel-2 NDVI & thermal vigor</div>
             </div>
@@ -284,7 +281,7 @@
                 <div class="metric-icon-wrap icon-wrap-teal"><i class="fas fa-virus"></i></div>
               </div>
               <div class="metric-value-row">
-                <span class="metric-big-num" id="predDiseaseRisk">EVALUATING</span>
+                <span class="metric-big-num text-muted" id="predDiseaseRisk">NOT EVALUATED</span>
               </div>
               <div class="metric-status-sub" id="predDiseaseSub">Humidity & microclimate sporulation</div>
             </div>
@@ -295,7 +292,7 @@
                 <div class="metric-icon-wrap icon-wrap-emerald"><i class="fas fa-shield-alt"></i></div>
               </div>
               <div class="metric-value-row">
-                <span class="metric-big-num" id="predOverallRisk">EVALUATING</span>
+                <span class="metric-big-num text-muted" id="predOverallRisk">NOT EVALUATED</span>
               </div>
               <div class="metric-status-sub" id="predOverallSub">Composite farm health index</div>
             </div>
@@ -310,14 +307,11 @@
             <div class="mb-3">
               <h6 class="fw-bold text-secondary small mb-2">DATA SOURCES USED:</h6>
               <div class="d-flex flex-wrap gap-2" id="predDataUsedChips">
-                <span class="badge bg-light text-dark border"><i class="fas fa-cloud me-1"></i> OpenWeather</span>
-                <span class="badge bg-light text-dark border"><i class="fas fa-layer-group me-1"></i> ISRIC SoilGrids 2.0</span>
-                <span class="badge bg-light text-dark border"><i class="fas fa-satellite me-1"></i> Sentinel-2 Level-2A</span>
-                <span class="badge bg-light text-dark border"><i class="fas fa-leaf me-1"></i> Farmer Crop Profile</span>
+                <span class="badge bg-light text-muted border">No assessment executed yet</span>
               </div>
             </div>
             <div class="p-3 bg-light rounded-3 border small" id="predWhySummary">
-              Analyzing current biophysical telemetry against ICAR physiological thresholds...
+              Click "Run Risk Assessment" to evaluate this farm using live OpenWeather, SoilGrids, and Sentinel-2 inputs.
             </div>
           </div>
 
@@ -367,123 +361,171 @@
         return "text-muted";
       }
 
-      async function updatePredictionPage() {
-        const state = typeof FarmState !== "undefined" ? FarmState.get() : null;
-        if (!state) return;
-
-        // Topbar location
-        const locName = state.location.place_name || (state.location.latitude ? `Farm (${state.location.latitude.toFixed(4)}, ${state.location.longitude.toFixed(4)})` : "Set Farm Location");
-        const topbarLoc = document.getElementById("topbarLocationText");
-        if (topbarLoc) topbarLoc.textContent = locName;
-
-        try {
-          const res = await API.getPrediction(state);
-          if (res && res.success) {
-            const risks = res.risks || {};
-            const riskResults = res.risk_results || {};
-            
-            // 1. Irrigation Risk
-            const irrigEl = document.getElementById("predIrrigationRisk");
-            const irrigSub = document.getElementById("predIrrigationSub");
-            if (irrigEl) {
-              irrigEl.textContent = risks.irrigation_risk || "UNAVAILABLE";
-              irrigEl.className = `metric-big-num ${getRiskBadgeClass(risks.irrigation_risk)}`;
-            }
-            if (irrigSub && riskResults.irrigation?.score !== undefined && riskResults.irrigation?.score !== null) {
-              irrigSub.textContent = `Score: ${riskResults.irrigation.score}/100 • Soil moisture & demand`;
-            }
-
-            // 2. Crop Stress Risk
-            const stressEl = document.getElementById("predCropStressRisk");
-            const stressSub = document.getElementById("predCropStressSub");
-            if (stressEl) {
-              stressEl.textContent = risks.crop_stress_risk || "UNAVAILABLE";
-              stressEl.className = `metric-big-num ${getRiskBadgeClass(risks.crop_stress_risk)}`;
-            }
-            if (stressSub && riskResults.crop_stress?.score !== undefined && riskResults.crop_stress?.score !== null) {
-              stressSub.textContent = `Score: ${riskResults.crop_stress.score}/100 • Sentinel-2 NDVI & vigor`;
-            }
-
-            // 3. Disease Risk
-            const disEl = document.getElementById("predDiseaseRisk");
-            const disSub = document.getElementById("predDiseaseSub");
-            if (disEl) {
-              disEl.textContent = risks.disease_risk || "UNAVAILABLE";
-              disEl.className = `metric-big-num ${getRiskBadgeClass(risks.disease_risk)}`;
-            }
-            if (disSub && riskResults.disease?.score !== undefined && riskResults.disease?.score !== null) {
-              disSub.textContent = `Score: ${riskResults.disease.score}/100 • Humidity & sporulation`;
-            }
-
-            // 4. Overall Farm Risk
-            const overEl = document.getElementById("predOverallRisk");
-            const overSub = document.getElementById("predOverallSub");
-            if (overEl) {
-              overEl.textContent = risks.overall_farm_risk || "UNAVAILABLE";
-              overEl.className = `metric-big-num ${getRiskBadgeClass(risks.overall_farm_risk)}`;
-            }
-            if (overSub && riskResults.overall?.score !== undefined && riskResults.overall?.score !== null) {
-              overSub.textContent = `Score: ${riskResults.overall.score}/100 • Composite farm index`;
-            }
-
-            // Method badge & timestamp
-            const methodBadge = document.getElementById("predMethodBadge");
-            if (methodBadge && res.model_attribution) {
-              methodBadge.innerHTML = `<i class="fas fa-check-circle me-1"></i> Method: ${res.model_attribution.method || "Evidence-Based"}`;
-            }
-
-            const tsEl = document.getElementById("predTimestamp");
-            if (tsEl) {
-              tsEl.textContent = `Updated: ${res.timestamp ? new Date(res.timestamp).toLocaleTimeString() : new Date().toLocaleTimeString()}`;
-            }
-
-            // Data used chips
-            const chipsContainer = document.getElementById("predDataUsedChips");
-            if (chipsContainer && res.data_used && Array.isArray(res.data_used)) {
-              chipsContainer.innerHTML = res.data_used.map(d => `<span class="badge bg-success-subtle text-success border px-2 py-1"><i class="fas fa-database me-1"></i> ${d}</span>`).join(" ");
-            }
-
-            // Contributing factors table
-            const tbody = document.getElementById("predFactorsTableBody");
-            const whySummary = document.getElementById("predWhySummary");
-            if (tbody && res.factors && Array.isArray(res.factors)) {
-              if (res.factors.length > 0) {
-                tbody.innerHTML = res.factors.map(f => `
-                  <tr>
-                    <td><strong>${f.name}</strong></td>
-                    <td><span class="badge bg-light text-dark border">${f.value}</span></td>
-                    <td><span class="badge bg-${f.severity === "high" ? "danger" : (f.severity === "medium" ? "warning" : "success")}-subtle text-${f.severity === "high" ? "danger" : (f.severity === "medium" ? "warning" : "success")}">${f.impact}</span></td>
-                    <td>${f.rule}</td>
-                  </tr>
-                `).join("");
-
-                if (whySummary) {
-                  const factorHighlights = res.factors.map(f => `<strong>${f.name}</strong> (${f.value}): ${f.rule}`).join("<br>• ");
-                  whySummary.innerHTML = `• ${factorHighlights}`;
-                }
-              } else {
-                tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-3">Telemetry values indicate normal vegetative and climate conditions.</td></tr>`;
-                if (whySummary) whySummary.textContent = "All measured biophysical and meteorological indicators currently satisfy standard ICAR growth requirements.";
-              }
-            }
+      function setAssessmentStateUI(stateName, detailMessage = "") {
+        const badge = document.getElementById("riskAssessmentStateBadge");
+        const alertEl = document.getElementById("riskStatusAlert");
+        const states = {
+          not_evaluated: { cls: "badge bg-secondary-subtle text-dark px-3 py-2 border", text: "State: Not evaluated", icon: "hourglass-start" },
+          processing: { cls: "badge bg-warning-subtle text-dark px-3 py-2 border", text: "State: Processing", icon: "spinner fa-spin" },
+          completed: { cls: "badge bg-success-subtle text-success px-3 py-2 border", text: "State: Completed", icon: "check-circle" },
+          failed: { cls: "badge bg-danger-subtle text-danger px-3 py-2 border", text: "State: Failed", icon: "times-circle" },
+          insufficient_data: { cls: "badge bg-warning text-dark px-3 py-2 border", text: "State: Insufficient data", icon: "exclamation-triangle" },
+        };
+        const cfg = states[stateName] || states.not_evaluated;
+        if (badge) {
+          badge.className = cfg.cls;
+          badge.innerHTML = `<i class="fas fa-${cfg.icon} me-1"></i> ${cfg.text}`;
+        }
+        if (alertEl) {
+          if (detailMessage) {
+            alertEl.classList.remove("d-none", "alert-danger", "alert-warning", "alert-light");
+            alertEl.classList.add(stateName === "failed" ? "alert-danger" : (stateName === "insufficient_data" ? "alert-warning" : "alert-light"));
+            alertEl.innerHTML = detailMessage;
+          } else {
+            alertEl.classList.add("d-none");
           }
-        } catch (err) {
-          console.error("Prediction UI update error:", err);
         }
       }
 
-      document.addEventListener("DOMContentLoaded", () => {
-        if (typeof FarmState !== "undefined") {
-          FarmState.subscribe(updatePredictionPage);
-          updatePredictionPage();
+      function renderRiskResponse(res) {
+        const status = res.assessment_status || (res.evaluated === false ? "not_evaluated" : "completed");
+        const missing = Array.isArray(res.missing_inputs) ? res.missing_inputs : [];
+
+        if (status === "not_evaluated") {
+          setAssessmentStateUI("not_evaluated", "No risk assessment has been performed yet for this farm. Click <strong>Run Risk Assessment</strong>.");
+          ["predIrrigationRisk", "predCropStressRisk", "predDiseaseRisk", "predOverallRisk"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) { el.textContent = "NOT EVALUATED"; el.className = "metric-big-num text-muted"; }
+          });
+          document.getElementById("predFactorsTableBody").innerHTML = `<tr><td colspan="4" class="text-center text-muted py-3">Not evaluated yet.</td></tr>`;
+          return;
         }
 
-        window.addEventListener("agritwin:locationChanged", () => {
-          updatePredictionPage();
+        if (status === "insufficient_data") {
+          setAssessmentStateUI("insufficient_data", `<strong>Insufficient data:</strong> Risk model cannot produce a reliable composite result. Missing inputs: ${missing.join(", ") || "Farm telemetry"}.`);
+        } else if (status === "failed") {
+          setAssessmentStateUI("failed", `<strong>Assessment failed:</strong> ${res.error || "Unable to execute risk model."}`);
+          return;
+        } else if (missing.length > 0) {
+          setAssessmentStateUI("completed", `<strong>Partial telemetry notice:</strong> Assessment completed with available data. Missing inputs: ${missing.join(", ")}.`);
+        } else {
+          setAssessmentStateUI("completed", "");
+        }
+
+        const risks = res.risks || {};
+        const riskResults = res.risk_results || {};
+
+        const applyCard = (valId, subId, level, scoreObj, fallbackSub) => {
+          const el = document.getElementById(valId);
+          const sub = document.getElementById(subId);
+          const displayLevel = level ? String(level).replace(/_/g, " ").toUpperCase() : "INSUFFICIENT DATA";
+          if (el) {
+            el.textContent = displayLevel;
+            el.className = `metric-big-num ${getRiskBadgeClass(level)}`;
+          }
+          if (sub) {
+            sub.textContent = scoreObj && scoreObj.score !== null && scoreObj.score !== undefined
+              ? `Score: ${scoreObj.score}/100 • ${fallbackSub}`
+              : `Insufficient inputs (${fallbackSub})`;
+          }
+        };
+
+        applyCard("predIrrigationRisk", "predIrrigationSub", risks.irrigation_risk, riskResults.irrigation, "Soil moisture & climate demand");
+        applyCard("predCropStressRisk", "predCropStressSub", risks.crop_stress_risk, riskResults.crop_stress, "Sentinel-2 NDVI & vigor");
+        applyCard("predDiseaseRisk", "predDiseaseSub", risks.disease_risk, riskResults.disease, "Humidity & sporulation");
+        applyCard("predOverallRisk", "predOverallSub", risks.overall_farm_risk, riskResults.overall, "Composite farm index");
+
+        const methodBadge = document.getElementById("predMethodBadge");
+        if (methodBadge && res.model_attribution) {
+          methodBadge.innerHTML = `<i class="fas fa-check-circle me-1"></i> ${res.model_attribution.method || "Biophysical Engine"}`;
+        }
+
+        const tsEl = document.getElementById("predTimestamp");
+        if (tsEl) {
+          const ts = res.assessed_at || res.timestamp;
+          tsEl.textContent = ts ? `Assessed: ${new Date(ts).toLocaleString()}` : "Assessed: Just now";
+        }
+
+        const chipsContainer = document.getElementById("predDataUsedChips");
+        if (chipsContainer) {
+          const used = Array.isArray(res.data_used) ? res.data_used : [];
+          chipsContainer.innerHTML = used.length > 0
+            ? used.map(d => `<span class="badge bg-success-subtle text-success border px-2 py-1"><i class="fas fa-database me-1"></i> ${d}</span>`).join(" ")
+            : `<span class="badge bg-secondary-subtle text-secondary border">No telemetry inputs available</span>`;
+        }
+
+        const tbody = document.getElementById("predFactorsTableBody");
+        const whySummary = document.getElementById("predWhySummary");
+        const factors = Array.isArray(res.factors) ? res.factors : [];
+        if (tbody) {
+          if (factors.length > 0) {
+            tbody.innerHTML = factors.map(f => `
+              <tr>
+                <td><strong>${f.name}</strong></td>
+                <td><span class="badge bg-light text-dark border">${f.value}</span></td>
+                <td><span class="badge bg-${f.severity === "high" ? "danger" : (f.severity === "medium" ? "warning" : "success")}-subtle text-${f.severity === "high" ? "danger" : (f.severity === "medium" ? "warning" : "success")}">${f.impact}</span></td>
+                <td>${f.rule}</td>
+              </tr>
+            `).join("");
+            if (whySummary) {
+              whySummary.innerHTML = `• ${factors.map(f => `<strong>${f.name}</strong> (${f.value}): ${f.rule}`).join("<br>• ")}`;
+            }
+          } else {
+            tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-3">Insufficient telemetry inputs to evaluate contributing factors.</td></tr>`;
+            if (whySummary) {
+              whySummary.textContent = missing.length > 0
+                ? `Cannot evaluate biophysical risk factors because required inputs are missing: ${missing.join(", ")}.`
+                : "No contributing risk factors triggered.";
+            }
+          }
+        }
+      }
+
+      async function runLiveRiskAssessment() {
+        const state = typeof FarmState !== "undefined" ? FarmState.get() : null;
+        const btn = document.getElementById("runRiskAssessmentBtn");
+        setAssessmentStateUI("processing", "Running biophysical risk assessment against live farm telemetry...");
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Processing...';
+        }
+        try {
+          const res = await API.getPrediction(state);
+          if (res && res.success) {
+            renderRiskResponse(res);
+          } else {
+            setAssessmentStateUI("failed", `<strong>Assessment failed:</strong> ${res?.error || "Risk engine returned an error."}`);
+          }
+        } catch (err) {
+          setAssessmentStateUI("failed", `<strong>Assessment failed:</strong> ${err.message || err}`);
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-play me-1"></i> Run Risk Assessment';
+          }
+        }
+      }
+
+      async function initPredictionPage() {
+        const state = typeof FarmState !== "undefined" ? FarmState.get() : null;
+        const topbarLoc = document.getElementById("topbarLocationText");
+        if (topbarLoc && state?.location) {
+          topbarLoc.textContent = state.location.place_name || (state.location.latitude ? `Location (${state.location.latitude.toFixed(4)}, ${state.location.longitude.toFixed(4)})` : "Location: Optional");
+        }
+        await runLiveRiskAssessment();
+      }
+
+      document.addEventListener("DOMContentLoaded", () => {
+        initPredictionPage();
+
+        const runBtn = document.getElementById("runRiskAssessmentBtn");
+        if (runBtn) runBtn.addEventListener("click", runLiveRiskAssessment);
+
+        window.addEventListener("agritwin:farmChanged", () => {
+          loadFarmContext(true).then(() => initPredictionPage());
         });
-        window.addEventListener("farmLocationChanged", () => {
-          updatePredictionPage();
-        });
+        window.addEventListener("agritwin:locationChanged", initPredictionPage);
+        window.addEventListener("farmLocationChanged", initPredictionPage);
 
         const mobileMenuBtn = document.getElementById("mobileMenuBtn");
         const appSidebar = document.getElementById("appSidebar");

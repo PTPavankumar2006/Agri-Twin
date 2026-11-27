@@ -1,0 +1,158 @@
+{
+  "success": true,
+  "evaluated": true,
+  "evaluated_at": "2026-11-27T04:21:11Z",
+  "evaluated_questions": 3,
+  "dataset_total_questions": 15,
+  "llm_model": "openai/gpt-oss-20b",
+  "summary": {
+    "system_a": {
+      "evidence_recall_pct": 11.1,
+      "source_attribution_pct": 0.0,
+      "context_utilization_pct": 33.3,
+      "avg_latency_s": 1.01
+    },
+    "system_b": {
+      "evidence_recall_pct": 29.8,
+      "source_attribution_pct": 100.0,
+      "context_utilization_pct": 100.0,
+      "avg_latency_s": 2.25
+    },
+    "system_c": {
+      "evidence_recall_pct": 29.6,
+      "source_attribution_pct": 100.0,
+      "context_utilization_pct": 100.0,
+      "avg_latency_s": 2.83
+    }
+  },
+  "details": [
+    {
+      "id": 1,
+      "question": "What is the critical irrigation threshold for rice during the flowering (anthesis) stage?",
+      "crop": "Rice",
+      "growth_stage": "Flowering",
+      "expected_source": "ICAR Crop Management Guide, Page 12",
+      "ground_truth_evidence": "Flowering stage is the most sensitive period to water deficit in paddy. Moisture below 35-40% during anthesis leads to significant spikelet sterility and floret abortion.",
+      "farm_context": {
+        "crop": {
+          "name": "Rice",
+          "growth_stage": "Flowering"
+        },
+        "soil": {
+          "moisture": 28.0,
+          "soil_type": "Clay Loam"
+        },
+        "weather": {
+          "temperature": 32.8,
+          "rainfall": 0.0
+        }
+      },
+      "system_a_llm_only": {
+        "answer": "",
+        "latency_sec": 0.98,
+        "evidence_recall_pct": 0.0,
+        "source_attribution": false,
+        "context_aware": false
+      },
+      "system_b_basic_rag": {
+        "answer": "**Current Observation**  \n- No location, growth\u2011stage, or soil\u2011moisture data are available from your farm record.  \n- You asked for the \u201ccritical irrigation threshold\u201d for rice during the flowering (anthesis) stage.\n\n**Relevant Evidence**  \n- The ICAR documents you provided (pages 1\u201110 of *icar_crop_management.pdf*) discuss crop\u2011management practices for fish culture, legumes, and pest control, but they do **not** contain a specific irrigation\u2011threshold value for rice at anthesis.  \n- Because no ICAR\u2011derived threshold is present in the retrieved material, we cannot quote a precise figure from those sources.\n\n**Practical Recommendation**  \n- In most rice\u2011irrigation guidelines (including those used by Indian rice growers), the critical soil\u2011moisture level during flowering is often cited as **about 30\u202f\u2013\u202f35\u202f% of field capacity**.  \n- This means that the soil should still hold roughly one\u2011third of the water it can hold when fully saturated.  \n- If you can measure soil moisture (e.g., using a tensiometer or a simple field\u2011capacity test), try to keep the value in that range during the 3\u20134\u202fweeks after pan",
+        "latency_sec": 2.25,
+        "evidence_recall_pct": 41.2,
+        "source_attribution": true,
+        "context_aware": true,
+        "retrieved_count": 3
+      },
+      "system_c_agritwin_rag": {
+        "answer": "**Current observation**\n\n- Crop: Rice  \n- Growth stage: Flowering (anthesis)  \n- Temperature: 32.8\u202f\u00b0C  \n- Rainfall: 0\u202fmm (none today)  \n- Soil moisture: 28\u202f% (measured by your farm sensor)  \n- Soil type: Clay loam  \n\n**Relevant evidence**\n\nThe ICAR documents that were retrieved do not contain a specific numeric \u201ccritical irrigation threshold\u201d for rice at the flowering stage.  ICAR guidelines generally stress that rice needs adequate moisture during flowering to avoid yield loss, but they do not give a single percentage value that can be applied universally.\n\n**Practical recommendation**\n\n1. **Check the field\u2011capacity level for your clay\u2011loam soil.**  \n   - Clay loam typically holds about 40\u201350\u202f% of its",
+        "latency_sec": 2.59,
+        "evidence_recall_pct": 29.4,
+        "source_attribution": true,
+        "context_aware": true,
+        "retrieved_count": 3
+      }
+    },
+    {
+      "id": 2,
+      "question": "How to identify and manage blast disease in paddy crops?",
+      "crop": "Rice",
+      "growth_stage": "Tillering",
+      "expected_source": "ICAR Crop Management Guide, Page 28",
+      "ground_truth_evidence": "Rice blast caused by Magnaporthe oryzae produces spindle-shaped lesions with grey centres. Foliar spray of Tricyclazole 75% WP @ 0.6 g/l is recommended at initial symptom onset.",
+      "farm_context": {
+        "crop": {
+          "name": "Rice",
+          "growth_stage": "Tillering"
+        },
+        "weather": {
+          "humidity": 85,
+          "temperature": 26.0
+        }
+      },
+      "system_a_llm_only": {
+        "answer": "## Blast Disease in Paddy (Rice) \u2013 Identification & Integrated Management\n\n**Blast** (caused by the fungal pathogen *Pyricularia oryzae*, formerly *Magnaporthe oryzae*) is one of the most destructive diseases of rice worldwide. It can reduce grain yield by 30\u202f\u2013\u202f70\u202f% if not managed early. Below is a practical guide for farmers, extension workers, and agronomists to **identify** the disease and implement a **multifaceted control strategy**.\n\n---\n\n### 1. Identification & Early Detection\n\n| Feature | What to Look For | When It Appears | How to Confirm |\n|---------|------------------|-----------------|----------------|\n| **Leaf lesions** | Small, water\u2011",
+        "latency_sec": 1.09,
+        "evidence_recall_pct": 33.3,
+        "source_attribution": false,
+        "context_aware": true
+      },
+      "system_b_basic_rag": {
+        "answer": "**Current Observation**  \n- You have rice (paddy) but the exact growth stage, temperature, and location details are missing.  \n- No specific data on blast disease symptoms or severity are available from your farm record.\n\n**Relevant Evidence**  \n- The ICAR documents that were retrieved discuss control of other rice pests (leaf folder, stem borer, sheath blight) and use of biological agents, but they do **not** contain specific guidelines or evidence for blast disease management.  \n- Because there is no ICAR\u2011supported information in the retrieved sources about blast, I cannot quote any proven thresholds, fungicide doses, or resistant varieties from those documents.\n\n**Practical Recommendation (based on general agricultural practice, not ICAR\u2011specific)**  \n1. **Watch for Symptoms**  \n   - Small, water\u2011soaked spots on leaves that become gray\u2011brown with a yellow halo.  \n   - Lesions may merge and cause leaf collapse, especially in the later stages of growth.  \n2. **Use Resistant Varieties**  \n   - If you can choose a variety, look for one that is known to be blast\u2011resistant (many local seed suppliers list this).  \n3. **Cultural Practices**  \n   - Keep the field well\u2011drained; avoid waterlogging.  \n   - Maintain proper spacing and avoid overcrowding to improve airflow.  \n   - Do not over\u2011apply nitrogen; excess nitrogen can make plants more susceptible.  \n4. **Fungicide Use (if needed)**  \n   - If blast becomes severe, a fungicide can be applied, but the exact product, dose, and timing should be confirmed by a local agronomist or extension officer.  \n   -",
+        "latency_sec": 2.41,
+        "evidence_recall_pct": 16.7,
+        "source_attribution": true,
+        "context_aware": true,
+        "retrieved_count": 3
+      },
+      "system_c_agritwin_rag": {
+        "answer": "**Current Observation**  \n- Crop: Rice (tillering stage)  \n- Temperature: **26\u202f\u00b0C**  \n- Humidity: **85\u202f%**  \n\nThese conditions (warm temperature + high humidity) are favorable for rice blast, a fungal disease caused by *Magnaporthe oryzae*.\n\n**Relevant Evidence**  \n- The ICAR documents we retrieved discuss pest control (leaf folder, stem borer, sheath blight) and biological control methods.  \n- No specific ICAR guideline on rice blast was found in the retrieved sources.  \n- General agricultural knowledge (not from the retrieved documents) indicates that blast develops best in temperatures of 25\u201330\u202f\u00b0C and relative humidity above 80\u202f%.  \n\n**",
+        "latency_sec": 2.55,
+        "evidence_recall_pct": 27.8,
+        "source_attribution": true,
+        "context_aware": true,
+        "retrieved_count": 3
+      }
+    },
+    {
+      "id": 3,
+      "question": "What are the recommended fertilizer doses for MTU-1010 rice in clay loam soil?",
+      "crop": "Rice",
+      "growth_stage": "Basal / Sowing",
+      "expected_source": "ICAR Crop Management Guide, Page 15",
+      "ground_truth_evidence": "For medium-duration semi-dwarf rice varieties like MTU-1010, the recommended N:P2O5:K2O ratio is 100-120:50-60:40-50 kg/ha with 50% N at basal, 25% at tillering, and 25% at panicle initiation.",
+      "farm_context": {
+        "crop": {
+          "name": "Rice",
+          "variety": "MTU-1010",
+          "growth_stage": "Tillering"
+        },
+        "soil": {
+          "soil_type": "Clay Loam",
+          "ph": 6.8
+        }
+      },
+      "system_a_llm_only": {
+        "answer": "",
+        "latency_sec": 0.95,
+        "evidence_recall_pct": 0.0,
+        "source_attribution": false,
+        "context_aware": false
+      },
+      "system_b_basic_rag": {
+        "answer": "**Current Observation**  \n- Crop: Rice (MTU\u20111010)  \n- Soil type: Clay loam (as stated)  \n- No other farm data available \u2013 we don\u2019t know the exact location, soil test results, or the growth stage of the crop.\n\n**Relevant Evidence**  \n- The ICAR documents you provided discuss fish culture, groundnut, maize, soybean, and some crop\u2011sequence studies.  \n- None of the retrieved sources give specific fertilizer recommendations for MTU\u20111010 rice or for rice grown on clay loam soils.\n\n**Practical Recommendation**  \nBecause we lack the key information that ICAR guidelines use to set fertilizer doses (soil test values, crop growth stage, local climate, etc.), we cannot give a precise dose for MTU\u20111010 rice.  \nTo determine the right fertilizer mix:\n\n1. **Do a soil test** \u2013 send a sample of the clay loam soil to a local agricultural extension lab.  \n2. **Check the crop stage** \u2013 MTU\u20111010 needs different nutrient rates at seedling, tillering, panicle initiation, and filling stages.  \n3. **Use the lab\u2019s recommendation** \u2013 the soil test report will give you the exact amounts of N, P, K, and other micronutrients needed for your specific soil and crop stage.\n\n**What to Monitor**  \n- Soil test results (N, P, K, organic matter).  \n- Crop growth stage (seedling, tillering, panicle initiation, filling).  \n- Soil moisture and drainage (clay loam can hold water but may become water\u2011logged).  \n\n**Caution / Verification Step**  \n- Do not apply fertilizer based on generic numbers; using too much or too little can harm yield and the environment.  \n- Once you have the soil test and growth\u2011stage information, follow the ICAR or local extension officer\u2019s dose recommendations.  \n\n*Bottom line:* We need a soil test and the crop\u2019s growth stage before we can give a safe, accurate fertilizer dose for MTU\u20111010 rice on clay loam soil.",
+        "latency_sec": 2.09,
+        "evidence_recall_pct": 31.6,
+        "source_attribution": true,
+        "context_aware": true,
+        "retrieved_count": 3
+      },
+      "system_c_agritwin_rag": {
+        "answer": "**Current Observation**  \n- Crop: Rice (MTU\u20111010)  \n- Growth stage: Tillering  \n- Soil: Clay loam, pH\u202f6.8  \n- No temperature or location data available  \n\n**Relevant Evidence**  \nThe ICAR documents that were retrieved do not contain specific fertilizer recommendations for MTU\u20111010 rice or for rice grown on clay loam soils.  Therefore we cannot quote a precise dose from those sources.  ICAR\u2019s general rice\u2011management guidelines, however, advise that nitrogen, phosphorus and potassium be applied in split doses, with the first portion given at transplanting (or sowing) and the remainder split between the tillering and panicle\u2011initiation stages.\n\n**Practical Recommendation**  \nBecause the exact nutrient requirement depends on the soil\u2019s existing fertility, the safest approach is to:\n\n1. **Do a soil test** (if not already done).  The test will give you",
+        "latency_sec": 3.35,
+        "evidence_recall_pct": 31.6,
+        "source_attribution": true,
+        "context_aware": true,
+        "retrieved_count": 3
+      }
+    }
+  ]
+}

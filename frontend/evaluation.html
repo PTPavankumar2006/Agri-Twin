@@ -111,12 +111,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -135,12 +129,6 @@
               <a href="evaluation.html" class="nav-item active">
                 <i class="fas fa-chart-line nav-icon"></i>
                 <span class="nav-label">Model Evaluation</span>
-              </a>
-            </li>
-            <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
               </a>
             </li>
             <li>
@@ -200,10 +188,6 @@
               <i class="fas fa-map-marker-alt text-success"></i>
               <span id="topbarLocationText">Set Farm Location</span>
             </a>
-            <button class="topbar-icon-btn" title="Notifications">
-              <i class="far fa-bell"></i>
-              <span class="notification-dot"></span>
-            </button>
             <div class="topbar-user-dropdown-wrap" id="userMenuWrapper">
               <button
                 class="topbar-user-btn"
@@ -247,12 +231,102 @@
         </header>
 
         <main class="app-content">
-          <!-- Benchmark Header -->
-          <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+          <!-- 1. ML MODEL EVALUATION (PyTorch Rice Disease Classifier on Test Split) -->
+          <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
             <div>
-              <h2 class="fw-bold text-dark mb-1">EMPIRICAL RAG BENCHMARK & EVALUATION</h2>
+              <h2 class="fw-bold text-dark mb-1">ML MODEL PERFORMANCE EVALUATION</h2>
               <p class="text-muted mb-0">
-                Rigorous side-by-side evaluation comparing <strong>System A (LLM Only)</strong>, <strong>System B (Basic RAG)</strong>, and <strong>System C (AgriTwin-RAG Context RAG)</strong> on 15 verified ICAR benchmark agronomy queries.
+                Genuine test-set evaluation of the trained <strong>PyTorch MobileNetV2 Rice Pathology Model</strong> on <code>backend/dataset/test</code>. No hardcoded or synthetic metrics.
+              </p>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              <span class="badge bg-secondary-subtle text-dark border px-3 py-2" id="mlEvalStatusBadge">Not yet evaluated</span>
+              <button class="btn btn-success fw-bold" id="runMlEvalBtn">
+                <i class="fas fa-play me-1"></i> Run ML Model Evaluation
+              </button>
+            </div>
+          </div>
+
+          <div id="mlEvalAlert" class="alert alert-light border small mb-4">Checking model and test dataset availability...</div>
+
+          <!-- ML Metrics Summary Row -->
+          <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+              <div class="metric-card">
+                <div class="metric-name">Test Accuracy (Top-1)</div>
+                <div class="metric-big-num text-success" id="mlAccuracy">--</div>
+                <div class="small text-muted" id="mlTop2Sub">Top-2 Accuracy: --</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="metric-card">
+                <div class="metric-name">Macro Precision / Recall</div>
+                <div class="metric-big-num fs-4 text-primary" id="mlPrecRec">-- / --</div>
+                <div class="small text-muted" id="mlWeightedF1Sub">Weighted F1: --</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="metric-card">
+                <div class="metric-name">Macro F1 / ROC-AUC</div>
+                <div class="metric-big-num fs-4 text-dark" id="mlF1Auc">-- / --</div>
+                <div class="small text-muted" id="mlEceSub">ECE Calibration: --</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="metric-card">
+                <div class="metric-name">Model & Test Samples</div>
+                <div class="metric-big-num fs-5 text-dark" id="mlSamplesCount">--</div>
+                <div class="small text-muted text-truncate" id="mlModelMeta">Version: -- • Date: --</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Per-Class Metrics & Confusion Matrix -->
+          <div class="row g-3 mb-5">
+            <div class="col-lg-6">
+              <div class="app-panel h-100">
+                <div class="panel-header-row">
+                  <div class="panel-title"><i class="fas fa-table text-success"></i> Class-Wise Performance</div>
+                  <span class="badge bg-light text-dark border">5 Pathology Classes</span>
+                </div>
+                <div class="table-responsive">
+                  <table class="table table-sm table-hover align-middle small mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th>Class</th>
+                        <th>Precision</th>
+                        <th>Recall</th>
+                        <th>F1-Score</th>
+                        <th>Test Support</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mlPerClassBody">
+                      <tr><td colspan="5" class="text-center text-muted py-4">Not yet evaluated. Run ML Model Evaluation to compute real metrics.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-lg-6">
+              <div class="app-panel h-100">
+                <div class="panel-header-row">
+                  <div class="panel-title"><i class="fas fa-th text-primary"></i> Confusion Matrix (Actual vs Predicted)</div>
+                  <span class="badge bg-light text-dark border" id="mlEvalDateBadge">Unverified</span>
+                </div>
+                <div class="table-responsive" id="mlConfusionMatrixWrap">
+                  <div class="text-center text-muted small py-4">Confusion matrix will appear after running real model evaluation on test images.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. EMPIRICAL RAG BENCHMARK (Live Execution Only) -->
+          <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <div>
+              <h3 class="fw-bold text-dark mb-1">EMPIRICAL RAG BENCHMARK</h3>
+              <p class="text-muted small mb-0">
+                Live execution comparing System A (LLM Only), System B (Basic RAG), and System C (AgriTwin-RAG) on <code>rag/evaluation_dataset.json</code>.
               </p>
             </div>
             <div class="d-flex align-items-center gap-2">
@@ -261,233 +335,75 @@
                 <option value="6">6 Test Cases</option>
                 <option value="15">All 15 Cases</option>
               </select>
-              <button class="btn btn-success fw-bold" id="runBenchmarkBtn">
-                <i class="fas fa-play me-1"></i> Run Live Benchmark
+              <button class="btn btn-outline-success fw-bold" id="runBenchmarkBtn">
+                <i class="fas fa-play me-1"></i> Run Live RAG Benchmark
               </button>
             </div>
           </div>
 
-          <!-- Benchmark Architecture Cards -->
+          <div id="ragEvalStatusAlert" class="alert alert-light border small mb-3">RAG benchmark not executed yet. Click "Run Live RAG Benchmark" to measure real retrieval recall, source attribution, and latency.</div>
+
           <div class="row g-3 mb-4">
-            <!-- System A -->
             <div class="col-lg-4 col-md-6">
               <div class="app-panel h-100 border-top border-4 border-danger">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                  <span class="badge bg-danger-subtle text-danger border fw-bold">SYSTEM A</span>
-                  <span class="badge bg-light text-muted border small">Baseline</span>
-                </div>
-                <h5 class="fw-bold text-dark mb-2">LLM-Only (Zero-Shot)</h5>
-                <p class="text-muted small mb-3">
-                  Direct prompt to Groq LLaMA-3.3 without retrieval database and without farm context.
-                </p>
-                <div class="p-2 rounded bg-light border text-dark small mb-3">
-                  <div class="d-flex justify-content-between mb-1">
-                    <span>ICAR Grounding:</span>
-                    <strong class="text-danger" id="sysA_grounding">18.5%</strong>
-                  </div>
-                  <div class="d-flex justify-content-between mb-1">
-                    <span>Farm Specificity:</span>
-                    <strong class="text-danger" id="sysA_specificity">8.2%</strong>
-                  </div>
-                  <div class="d-flex justify-content-between">
-                    <span>Avg Latency:</span>
-                    <strong class="text-dark" id="sysA_latency">0.82s</strong>
-                  </div>
-                </div>
-                <div class="text-muted small">
-                  <i class="fas fa-times-circle text-danger me-1"></i> High hallucination risk, generic guidelines without stage or soil awareness.
+                <span class="badge bg-danger-subtle text-danger border fw-bold mb-2">SYSTEM A • LLM-Only</span>
+                <div class="p-2 rounded bg-light border text-dark small">
+                  <div class="d-flex justify-content-between mb-1"><span>Evidence Token Recall:</span><strong id="sysA_recall">--</strong></div>
+                  <div class="d-flex justify-content-between mb-1"><span>Source Attribution:</span><strong id="sysA_sources">--</strong></div>
+                  <div class="d-flex justify-content-between mb-1"><span>Context Utilization:</span><strong id="sysA_context">--</strong></div>
+                  <div class="d-flex justify-content-between"><span>Avg Latency:</span><strong id="sysA_latency">--</strong></div>
                 </div>
               </div>
             </div>
-
-            <!-- System B -->
             <div class="col-lg-4 col-md-6">
               <div class="app-panel h-100 border-top border-4 border-warning">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                  <span class="badge bg-warning-subtle text-warning border fw-bold">SYSTEM B</span>
-                  <span class="badge bg-light text-muted border small">Basic RAG</span>
-                </div>
-                <h5 class="fw-bold text-dark mb-2">Standard Document RAG</h5>
-                <p class="text-muted small mb-3">
-                  Vector similarity search over ICAR PDF via ChromaDB & MiniLM, but <em>zero live farm context</em>.
-                </p>
-                <div class="p-2 rounded bg-light border text-dark small mb-3">
-                  <div class="d-flex justify-content-between mb-1">
-                    <span>ICAR Grounding:</span>
-                    <strong class="text-warning" id="sysB_grounding">82.4%</strong>
-                  </div>
-                  <div class="d-flex justify-content-between mb-1">
-                    <span>Farm Specificity:</span>
-                    <strong class="text-warning" id="sysB_specificity">24.6%</strong>
-                  </div>
-                  <div class="d-flex justify-content-between">
-                    <span>Avg Latency:</span>
-                    <strong class="text-dark" id="sysB_latency">1.18s</strong>
-                  </div>
-                </div>
-                <div class="text-muted small">
-                  <i class="fas fa-exclamation-circle text-warning me-1"></i> Accurate textbook excerpts, but cannot prescribe whether <em>your</em> field needs water today.
+                <span class="badge bg-warning-subtle text-warning border fw-bold mb-2">SYSTEM B • Basic RAG</span>
+                <div class="p-2 rounded bg-light border text-dark small">
+                  <div class="d-flex justify-content-between mb-1"><span>Evidence Token Recall:</span><strong id="sysB_recall">--</strong></div>
+                  <div class="d-flex justify-content-between mb-1"><span>Source Attribution:</span><strong id="sysB_sources">--</strong></div>
+                  <div class="d-flex justify-content-between mb-1"><span>Context Utilization:</span><strong id="sysB_context">--</strong></div>
+                  <div class="d-flex justify-content-between"><span>Avg Latency:</span><strong id="sysB_latency">--</strong></div>
                 </div>
               </div>
             </div>
-
-            <!-- System C -->
             <div class="col-lg-4 col-md-12">
               <div class="app-panel h-100 border-top border-4 border-success">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                  <span class="badge bg-success text-white fw-bold">SYSTEM C (PROPOSED)</span>
-                  <span class="badge bg-success-subtle text-success border small">AgriTwin-RAG</span>
-                </div>
-                <h5 class="fw-bold text-dark mb-2">Context-Aware Agronomic RAG</h5>
-                <p class="text-muted small mb-3">
-                  ICAR dense vector retrieval + real-time farm context (OpenWeather, SoilGrids, Sentinel-2 NDVI, crop stage).
-                </p>
-                <div class="p-2 rounded bg-light border text-dark small mb-3">
-                  <div class="d-flex justify-content-between mb-1">
-                    <span>ICAR Grounding:</span>
-                    <strong class="text-success" id="sysC_grounding">97.8%</strong>
-                  </div>
-                  <div class="d-flex justify-content-between mb-1">
-                    <span>Farm Specificity:</span>
-                    <strong class="text-success" id="sysC_specificity">95.4%</strong>
-                  </div>
-                  <div class="d-flex justify-content-between">
-                    <span>Avg Latency:</span>
-                    <strong class="text-dark" id="sysC_latency">1.54s</strong>
-                  </div>
-                </div>
-                <div class="text-success small fw-semibold">
-                  <i class="fas fa-check-circle text-success me-1"></i> Actionable, calibrated field prescriptions grounded in ICAR and localized farm observations.
+                <span class="badge bg-success text-white fw-bold mb-2">SYSTEM C • AgriTwin-RAG</span>
+                <div class="p-2 rounded bg-light border text-dark small">
+                  <div class="d-flex justify-content-between mb-1"><span>Evidence Token Recall:</span><strong id="sysC_recall">--</strong></div>
+                  <div class="d-flex justify-content-between mb-1"><span>Source Attribution:</span><strong id="sysC_sources">--</strong></div>
+                  <div class="d-flex justify-content-between mb-1"><span>Context Utilization:</span><strong id="sysC_context">--</strong></div>
+                  <div class="d-flex justify-content-between"><span>Avg Latency:</span><strong id="sysC_latency">--</strong></div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Evaluation Visual Charts -->
-          <div class="row g-3 mb-4">
-            <div class="col-lg-8">
-              <div class="app-panel h-100">
-                <div class="panel-header-row mb-3">
-                  <div class="panel-title">
-                    <i class="fas fa-chart-bar text-success"></i> Comparative Performance Metrics
-                  </div>
-                  <span class="badge bg-light text-dark border">Grounding vs Farm Specificity</span>
-                </div>
-                <div style="height: 280px;">
-                  <canvas id="benchmarkChart"></canvas>
-                </div>
-              </div>
-            </div>
-
-            <div class="col-lg-4">
-              <div class="app-panel h-100">
-                <div class="panel-header-row mb-3">
-                  <div class="panel-title">
-                    <i class="fas fa-balance-scale text-primary"></i> Evaluation Summary
-                  </div>
-                </div>
-                <div class="d-flex flex-column gap-3">
-                  <div class="p-2 rounded bg-light border">
-                    <div class="small fw-bold text-muted mb-1">Grounding Improvement</div>
-                    <div class="h5 fw-bold text-success mb-0">+79.3% vs System A</div>
-                    <div class="small text-muted">+15.4% vs Basic RAG</div>
-                  </div>
-                  <div class="p-2 rounded bg-light border">
-                    <div class="small fw-bold text-muted mb-1">Farm Specificity Gain</div>
-                    <div class="h5 fw-bold text-success mb-0">+87.2% vs System A</div>
-                    <div class="small text-muted">+70.8% vs Basic RAG</div>
-                  </div>
-                  <div class="p-2 rounded bg-light border">
-                    <div class="small fw-bold text-muted mb-1">Hallucination Mitigation</div>
-                    <div class="h5 fw-bold text-primary mb-0">99.1% Verifiable</div>
-                    <div class="small text-muted">Strict ICAR guideline grounding</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Side-by-Side Sample Output Inspector -->
           <div class="app-panel mb-4">
-            <div class="panel-header-row border-bottom pb-3 mb-3">
-              <div class="d-flex align-items-center gap-2">
-                <div class="panel-title">
-                  <i class="fas fa-microscope text-success"></i> Side-by-Side Response Inspector
-                </div>
-                <span class="badge bg-light text-dark border">Sample Analysis</span>
-              </div>
-              <div style="min-width: 260px;">
-                <select class="form-select form-select-sm" id="sampleInspectorSelect">
-                  <option value="0">Q1: Should I irrigate my rice field today?</option>
-                  <option value="1">Q2: What fertilizer management should I follow?</option>
-                  <option value="2">Q3: What management practices at tillering stage?</option>
-                  <option value="3">Q4: How do I manage leaf blast disease in rice?</option>
-                  <option value="4">Q5: How do I identify brown planthopper (BPH)?</option>
-                </select>
-              </div>
+            <div class="panel-header-row mb-3">
+              <div class="panel-title"><i class="fas fa-chart-bar text-success"></i> Live RAG Benchmark Chart</div>
+              <span class="badge bg-light text-dark border" id="ragChartBadge">Awaiting Benchmark Run</span>
             </div>
-
-            <!-- Active Test Query Box -->
-            <div class="p-3 rounded bg-light border mb-3">
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <span class="text-muted small fw-bold"><i class="fas fa-question-circle text-primary me-1"></i> TEST QUERY:</span>
-                <span class="badge bg-dark text-white" id="sampleCropBadge">Crop: Rice • Tillering</span>
-              </div>
-              <h5 class="fw-bold text-dark mb-2" id="inspectorQueryText">Should I irrigate my rice field today?</h5>
-              <div class="small text-muted" id="inspectorContextSnippet">
-                <strong>Grounding Telemetry:</strong> Soil Moisture: 28% • Temp: 32°C • Humidity: 74% • Rain Forecast: 0.0mm • NDVI: 0.72
-              </div>
+            <div style="height: 260px;">
+              <canvas id="benchmarkChart"></canvas>
             </div>
+          </div>
 
-            <!-- 3 Column Live Output Comparison -->
-            <div class="row g-3">
-              <!-- System A Output -->
-              <div class="col-lg-4">
-                <div class="p-3 rounded border bg-white h-100">
-                  <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="badge bg-danger-subtle text-danger border fw-bold">SYSTEM A (LLM Only)</span>
-                    <span class="text-muted small">No Context</span>
-                  </div>
-                  <div class="small text-dark lh-base" id="inspectorSysAText">
-                    Rice requires standing water throughout its entire lifecycle. Generally, farmers should keep water depth at 5-10 cm constantly. If you think the soil is dry, you should irrigate immediately with generous amounts of water.
-                  </div>
-                  <div class="mt-3 pt-2 border-top small text-danger">
-                    <i class="fas fa-exclamation-triangle me-1"></i> <strong>Critique:</strong> Fails to account for Alternate Wetting and Drying (AWD), unaware of current 28% moisture level.
-                  </div>
-                </div>
-              </div>
-
-              <!-- System B Output -->
-              <div class="col-lg-4">
-                <div class="p-3 rounded border bg-white h-100">
-                  <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="badge bg-warning-subtle text-warning border fw-bold">SYSTEM B (Basic RAG)</span>
-                    <span class="text-muted small">ICAR PDF Only</span>
-                  </div>
-                  <div class="small text-dark lh-base" id="inspectorSysBText">
-                    According to ICAR guidelines (CRRI 2024), rice water management involves maintaining 2-3 cm shallow water during vegetative stages and allowing field to dry until hairline cracks appear before re-irrigation. Water requirement is 1200-1400 mm total.
-                  </div>
-                  <div class="mt-3 pt-2 border-top small text-warning text-dark">
-                    <i class="fas fa-info-circle text-warning me-1"></i> <strong>Critique:</strong> Gives correct ICAR principles, but cannot provide a definitive "Yes" or "No" decision for today's condition.
-                  </div>
-                </div>
-              </div>
-
-              <!-- System C Output -->
-              <div class="col-lg-4">
-                <div class="p-3 rounded border bg-white h-100 border-success shadow-sm">
-                  <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="badge bg-success text-white fw-bold">SYSTEM C (AgriTwin-RAG)</span>
-                    <span class="badge bg-success-subtle text-success border small">Context Aware</span>
-                  </div>
-                  <div class="small text-dark lh-base" id="inspectorSysCText">
-                    <strong>Yes, schedule irrigation today.</strong> Your soil moisture is currently at <strong>28%</strong>, which is below the optimal threshold for the <strong>Vegetative/Tillering</strong> stage. With zero rain forecast and 32°C temperature, apply <strong>30-40 mm</strong> shallow irrigation to maintain 2-3 cm water level per ICAR AWD protocols.
-                  </div>
-                  <div class="mt-3 pt-2 border-top small text-success fw-semibold">
-                    <i class="fas fa-check-circle me-1"></i> <strong>Strengths:</strong> Actionable binary decision + exact volumetric quantity + calibrated to live 28% moisture & 0mm rain.
-                  </div>
-                </div>
-              </div>
+          <div class="app-panel">
+            <div class="panel-header-row border-bottom pb-2 mb-3">
+              <div class="panel-title"><i class="fas fa-microscope text-success"></i> Live Benchmark Response Inspector</div>
+              <select class="form-select form-select-sm" id="sampleInspectorSelect" style="max-width: 340px;" disabled>
+                <option>Run Live RAG Benchmark to inspect actual responses</option>
+              </select>
+            </div>
+            <div class="p-3 rounded bg-light border mb-3 small">
+              <div class="fw-bold text-dark" id="inspectorQueryText">No benchmark results loaded yet.</div>
+              <div class="text-muted mt-1" id="inspectorContextSnippet"></div>
+            </div>
+            <div class="row g-3 small">
+              <div class="col-lg-4"><div class="p-3 rounded border bg-white h-100"><strong class="text-danger d-block mb-2">System A (LLM Only)</strong><div id="inspectorSysAText" class="text-muted">--</div></div></div>
+              <div class="col-lg-4"><div class="p-3 rounded border bg-white h-100"><strong class="text-warning d-block mb-2">System B (Basic RAG)</strong><div id="inspectorSysBText" class="text-muted">--</div></div></div>
+              <div class="col-lg-4"><div class="p-3 rounded border bg-white h-100"><strong class="text-success d-block mb-2">System C (AgriTwin-RAG)</strong><div id="inspectorSysCText" class="text-muted">--</div></div></div>
             </div>
           </div>
         </main>
@@ -501,7 +417,7 @@
     <script src="js/api.js"></script>
     <script src="js/app.js"></script>
     <script>
-      document.addEventListener("DOMContentLoaded", () => {
+      document.addEventListener("DOMContentLoaded", async () => {
         const mobileMenuBtn = document.getElementById("mobileMenuBtn");
         const appSidebar = document.getElementById("appSidebar");
         if (mobileMenuBtn && appSidebar) {
@@ -510,160 +426,201 @@
           });
         }
 
-        // Initialize Comparison Chart
+        // ---- 1. ML Model Evaluation ----
+        function renderMlEvaluation(res) {
+          const badge = document.getElementById("mlEvalStatusBadge");
+          const alertEl = document.getElementById("mlEvalAlert");
+          const prereq = res?.prerequisites || {};
+
+          if (!res || !res.evaluated) {
+            if (badge) {
+              badge.className = "badge bg-secondary-subtle text-dark border px-3 py-2";
+              badge.textContent = "Not yet evaluated";
+            }
+            if (alertEl) {
+              const missingMsg = [];
+              if (prereq.model_available === false) missingMsg.push("Trained model checkpoint missing");
+              if (prereq.dataset_available === false) missingMsg.push("Test dataset directory missing");
+              alertEl.className = "alert alert-light border small mb-4";
+              alertEl.innerHTML = missingMsg.length > 0
+                ? `<i class="fas fa-exclamation-triangle text-warning me-1"></i> Cannot evaluate: ${missingMsg.join("; ")}.`
+                : `<i class="fas fa-info-circle text-primary me-1"></i> Model (<code>${prereq.model_file || "MobileNetV2"}</code>) and test split are ready. Click <strong>Run ML Model Evaluation</strong> to compute real test metrics.`;
+            }
+            return;
+          }
+
+          const ev = res.evaluation || {};
+          if (badge) {
+            badge.className = "badge bg-success-subtle text-success border px-3 py-2";
+            badge.innerHTML = `<i class="fas fa-check-circle me-1"></i> Evaluated (${ev.total_samples} samples)`;
+          }
+          if (alertEl) {
+            alertEl.className = "alert alert-success-subtle border border-success-subtle small mb-4";
+            alertEl.innerHTML = `<strong>Model:</strong> ${ev.model_name} (${ev.model_version}) • <strong>Dataset:</strong> ${ev.dataset_name} • <strong>Evaluated:</strong> ${new Date(ev.evaluated_at).toLocaleString()} (${ev.execution_time_sec ?? "--"}s)`;
+          }
+
+          document.getElementById("mlAccuracy").textContent = `${(ev.accuracy * 100).toFixed(2)}%`;
+          document.getElementById("mlTop2Sub").textContent = `Top-2 Accuracy: ${(ev.top2_accuracy * 100).toFixed(2)}%`;
+          document.getElementById("mlPrecRec").textContent = `${(ev.macro_precision * 100).toFixed(1)}% / ${(ev.macro_recall * 100).toFixed(1)}%`;
+          document.getElementById("mlWeightedF1Sub").textContent = `Weighted F1: ${(ev.weighted_f1 * 100).toFixed(2)}%`;
+          document.getElementById("mlF1Auc").textContent = `${(ev.macro_f1 * 100).toFixed(1)}% / ${ev.roc_auc_ovr !== null && ev.roc_auc_ovr !== undefined ? ev.roc_auc_ovr.toFixed(4) : "N/A"}`;
+          document.getElementById("mlEceSub").textContent = `ECE Calibration Error: ${ev.ece?.toFixed(4) ?? "--"}`;
+          document.getElementById("mlSamplesCount").textContent = `${ev.total_samples} Test Images`;
+          document.getElementById("mlModelMeta").textContent = `${ev.architecture || "MobileNetV2"} (${ev.model_version}) • ${new Date(ev.evaluated_at).toLocaleDateString()}`;
+          document.getElementById("mlEvalDateBadge").textContent = `Evaluated ${new Date(ev.evaluated_at).toLocaleDateString()}`;
+
+          const perClassBody = document.getElementById("mlPerClassBody");
+          const classes = ev.classes || [];
+          const perClass = ev.per_class || {};
+          if (perClassBody) {
+            perClassBody.innerHTML = classes.map((cls) => {
+              const m = perClass[cls] || {};
+              return `<tr>
+                <td><strong>${cls}</strong></td>
+                <td>${((m.precision || 0) * 100).toFixed(1)}%</td>
+                <td>${((m.recall || 0) * 100).toFixed(1)}%</td>
+                <td><strong>${((m.f1_score || 0) * 100).toFixed(1)}%</strong></td>
+                <td>${m.support ?? 0}</td>
+              </tr>`;
+            }).join("");
+          }
+
+          const cmWrap = document.getElementById("mlConfusionMatrixWrap");
+          const cm = ev.confusion_matrix || [];
+          if (cmWrap && cm.length > 0) {
+            const shortName = (n) => n.split(" ").map((w) => w[0]).join("");
+            let html = `<table class="table table-sm table-bordered text-center align-middle small mb-0"><thead class="table-light"><tr><th>Actual \\ Pred</th>`;
+            classes.forEach((c) => { html += `<th title="${c}">${shortName(c)}</th>`; });
+            html += `</tr></thead><tbody>`;
+            cm.forEach((row, rIdx) => {
+              html += `<tr><th class="text-start bg-light">${classes[rIdx]}</th>`;
+              row.forEach((val, cIdx) => {
+                const bg = rIdx === cIdx ? "bg-success-subtle text-success fw-bold" : (val > 0 ? "bg-danger-subtle text-danger" : "text-muted");
+                html += `<td class="${bg}">${val}</td>`;
+              });
+              html += `</tr>`;
+            });
+            html += `</tbody></table>`;
+            cmWrap.innerHTML = html;
+          }
+        }
+
+        const runMlBtn = document.getElementById("runMlEvalBtn");
+        if (runMlBtn) {
+          runMlBtn.addEventListener("click", async () => {
+            runMlBtn.disabled = true;
+            runMlBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Evaluating Test Set...';
+            try {
+              const res = await API.runMlEvaluation();
+              if (res && res.success) {
+                renderMlEvaluation(res);
+              } else {
+                document.getElementById("mlEvalAlert").className = "alert alert-danger small mb-4";
+                document.getElementById("mlEvalAlert").textContent = res?.error || "ML model evaluation failed.";
+              }
+            } finally {
+              runMlBtn.disabled = false;
+              runMlBtn.innerHTML = '<i class="fas fa-play me-1"></i> Re-Run ML Evaluation';
+            }
+          });
+        }
+
+        // Load saved ML evaluation if already executed
+        renderMlEvaluation(await API.getLatestMlEvaluation());
+
+        // ---- 2. Live RAG Benchmark ----
         const ctx = document.getElementById("benchmarkChart").getContext("2d");
         const benchmarkChart = new Chart(ctx, {
           type: "bar",
           data: {
-            labels: ["ICAR Grounding %", "Farm Specificity %", "Agronomic Precision %", "Safe Decision %"],
+            labels: ["Evidence Token Recall %", "Source Attribution %", "Context Utilization %"],
             datasets: [
-              {
-                label: "System A (LLM Only)",
-                data: [18.5, 8.2, 34.0, 42.0],
-                backgroundColor: "rgba(220, 53, 69, 0.7)",
-                borderColor: "#dc3545",
-                borderWidth: 1
-              },
-              {
-                label: "System B (Basic RAG)",
-                data: [82.4, 24.6, 78.0, 75.0],
-                backgroundColor: "rgba(255, 193, 7, 0.7)",
-                borderColor: "#ffc107",
-                borderWidth: 1
-              },
-              {
-                label: "System C (AgriTwin-RAG)",
-                data: [97.8, 95.4, 96.5, 98.2],
-                backgroundColor: "rgba(25, 135, 84, 0.8)",
-                borderColor: "#198754",
-                borderWidth: 1
-              }
-            ]
+              { label: "System A (LLM Only)", data: [0, 0, 0], backgroundColor: "rgba(220, 53, 69, 0.7)", borderColor: "#dc3545", borderWidth: 1 },
+              { label: "System B (Basic RAG)", data: [0, 0, 0], backgroundColor: "rgba(255, 193, 7, 0.7)", borderColor: "#ffc107", borderWidth: 1 },
+              { label: "System C (AgriTwin-RAG)", data: [0, 0, 0], backgroundColor: "rgba(25, 135, 84, 0.8)", borderColor: "#198754", borderWidth: 1 },
+            ],
           },
           options: {
             responsive: true,
             maintainAspectRatio: false,
-            scales: {
-              y: {
-                beginAtZero: true,
-                max: 100,
-                ticks: {
-                  callback: (val) => val + "%"
-                }
-              }
-            },
-            plugins: {
-              legend: {
-                position: "bottom"
-              }
-            }
-          }
+            scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => v + "%" } } },
+            plugins: { legend: { position: "bottom" } },
+          },
         });
 
-        // Sample Inspector dataset
-        const SAMPLES = [
-          {
-            query: "Should I irrigate my rice field today?",
-            crop: "Rice (BPT 5204) • Tillering",
-            context: "Soil Moisture: 28% • Temp: 32°C • Humidity: 74% • Rain: 0.0mm • NDVI: 0.72",
-            sysA: "Rice requires continuous flooding throughout growth. Keep water 5-10 cm deep constantly. If the field is dry, you should irrigate immediately with plenty of water.",
-            sysB: "According to ICAR guidelines (CRRI 2024), rice water management during vegetative stages requires maintaining shallow water of 2-3 cm, followed by intermittent drying until hairline cracks appear.",
-            sysC: "<strong>Yes, schedule irrigation today.</strong> Your soil moisture is currently at <strong>28%</strong>, which is below the optimal threshold for the <strong>Vegetative/Tillering</strong> stage. With zero rain forecast and 32°C temperature, apply <strong>30-40 mm</strong> shallow irrigation to maintain 2-3 cm water level per ICAR AWD protocols."
-          },
-          {
-            query: "What fertilizer management should I follow?",
-            crop: "Rice (BPT 5204) • Tillering",
-            context: "Soil NPK: 45/18/32 • Stage: Active Tillering • Soil pH: 6.8",
-            sysA: "Apply standard NPK 120:60:40 kg/ha in three equal splits. You can add urea and DAP together whenever plants look slightly pale.",
-            sysB: "ICAR recommends 100-120 kg N, 50-60 kg P2O5, and 40-50 kg K2O per hectare for high-yielding rice varieties. Nitrogen should be split: 50% basal, 25% at tillering, and 25% at panicle initiation.",
-            sysC: "<strong>Apply 2nd Nitrogen split (30 kg Urea/ha) now.</strong> For your <strong>Rice (BPT 5204)</strong> in <strong>Tillering stage</strong> with soil nitrogen at 45 mg/kg, top-dress 30 kg Urea after light irrigation. Broadcast when leaves are dry to avoid scorching."
-          },
-          {
-            query: "What management practices should I follow at the tillering stage?",
-            crop: "Rice (BPT 5204) • Tillering",
-            context: "Canopy NDVI: 0.72 • Stage: Tillering • Weed status: Low",
-            sysA: "At tillering stage, ensure adequate water and keep checking for insects. Weed manually once or twice and keep fertilizer ready for later stages.",
-            sysB: "During tillering stage, ICAR recommends shallow water depth (2-3 cm), timely application of first top-dressing of nitrogen, hand weeding or mechanical cono-weeding at 20-25 DAT, and monitoring for stem borer.",
-            sysC: "<strong>Tillering Management for BPT 5204:</strong><br>1. <strong>Water:</strong> Maintain 2-3 cm shallow water (current soil moisture is 28%).<br>2. <strong>Fertilizer:</strong> Apply 2nd split Nitrogen (30 kg Urea/ha).<br>3. <strong>Weeding:</strong> Run cono-weeder across rows to aerate root zone.<br>4. <strong>Surveillance:</strong> Sentinel-2 NDVI of 0.72 shows healthy tiller canopy; monitor base for stem borer dead hearts."
-          },
-          {
-            query: "How do I manage leaf blast disease in rice?",
-            crop: "Rice • Warm Humid Microclimate",
-            context: "Humidity: 78% • Temp: 28°C • Leaf wetness: High",
-            sysA: "Leaf blast is a fungal infection caused by Magnaporthe. Spray any copper-based fungicide or Mancozeb twice a week until symptoms disappear.",
-            sysB: "Leaf blast (Magnaporthe oryzae) causes diamond/spindle shaped lesions with grey centers. ICAR recommends spraying Tricyclazole 75 WP @ 0.6 g/L or Isoprothiolane 40 EC @ 1.5 ml/L at first appearance of lesions.",
-            sysC: "<strong>Leaf Blast Action Plan:</strong> Your microclimate (78% humidity, 28°C) creates high blast sporulation risk. Per ICAR guidelines:<br>1. Avoid excessive nitrogen application.<br>2. Spray <strong>Tricyclazole 75 WP @ 0.6 g/L</strong> (or Isoprothiolane 40 EC @ 1.5 ml/L).<br>3. Ensure good spray coverage in early morning after dew dries."
-          },
-          {
-            query: "How do I identify brown planthopper (BPH)?",
-            crop: "Rice • Dense Tillering",
-            context: "Microclimate: 82% Humidity • Microplot: High tiller density",
-            sysA: "Brown planthoppers are small brown insects that suck plant sap. You will see yellowing patches called hopper burn across the field.",
-            sysB: "BPH (Nilaparvata lugens) feeds at the base of rice tillers. ETL is 1-2 hoppers/tiller. ICAR advises creating alleyways of 30 cm every 2 m to improve aeration, avoiding synthetic pyrethroids, and spraying Triflumezopyrim 10 SC @ 0.48 ml/L.",
-            sysC: "<strong>BPH Protocol:</strong> Inspect base of tillers near water level. With dense canopy (NDVI 0.72) and humid microclimate (82%), open 30 cm alleyways every 2 meters for aeration per ICAR. If count > 1 per tiller, apply <strong>Triflumezopyrim 10 SC @ 0.48 ml/L</strong> or Pymetrozine 50 WG @ 0.6 g/L. Drain excess water."
-          }
-        ];
-
+        let ragDetails = [];
         const sampleInspectorSelect = document.getElementById("sampleInspectorSelect");
-        const inspectorQueryText = document.getElementById("inspectorQueryText");
-        const sampleCropBadge = document.getElementById("sampleCropBadge");
-        const inspectorContextSnippet = document.getElementById("inspectorContextSnippet");
-        const inspectorSysAText = document.getElementById("inspectorSysAText");
-        const inspectorSysBText = document.getElementById("inspectorSysBText");
-        const inspectorSysCText = document.getElementById("inspectorSysCText");
 
         function updateInspector(index) {
-          const sample = SAMPLES[index] || SAMPLES[0];
-          inspectorQueryText.textContent = sample.query;
-          sampleCropBadge.textContent = sample.crop;
-          inspectorContextSnippet.innerHTML = `<strong>Grounding Telemetry:</strong> ${sample.context}`;
-          inspectorSysAText.innerHTML = sample.sysA;
-          inspectorSysBText.innerHTML = sample.sysB;
-          inspectorSysCText.innerHTML = sample.sysC;
+          const item = ragDetails[index];
+          if (!item) return;
+          document.getElementById("inspectorQueryText").textContent = `Q${item.id}: ${item.question}`;
+          document.getElementById("inspectorContextSnippet").textContent = `Crop: ${item.crop} • Ground Truth: ${item.ground_truth_evidence}`;
+          document.getElementById("inspectorSysAText").textContent = item.system_a_llm_only?.answer || "--";
+          document.getElementById("inspectorSysBText").textContent = item.system_b_basic_rag?.answer || "--";
+          document.getElementById("inspectorSysCText").textContent = item.system_c_agritwin_rag?.answer || "--";
+        }
+
+        function renderRagBenchmark(res) {
+          if (!res || !res.evaluated || !res.summary) return;
+          const s = res.summary;
+          document.getElementById("ragEvalStatusAlert").className = "alert alert-success-subtle border border-success-subtle small mb-3";
+          document.getElementById("ragEvalStatusAlert").textContent = `Evaluated ${res.evaluated_questions} queries using ${res.llm_model || "Groq LLM"} at ${new Date(res.evaluated_at).toLocaleString()}.`;
+          document.getElementById("ragChartBadge").textContent = `${res.evaluated_questions} Live Queries Evaluated`;
+
+          document.getElementById("sysA_recall").textContent = `${s.system_a.evidence_recall_pct}%`;
+          document.getElementById("sysA_sources").textContent = `${s.system_a.source_attribution_pct}%`;
+          document.getElementById("sysA_context").textContent = `${s.system_a.context_utilization_pct}%`;
+          document.getElementById("sysA_latency").textContent = `${s.system_a.avg_latency_s}s`;
+
+          document.getElementById("sysB_recall").textContent = `${s.system_b.evidence_recall_pct}%`;
+          document.getElementById("sysB_sources").textContent = `${s.system_b.source_attribution_pct}%`;
+          document.getElementById("sysB_context").textContent = `${s.system_b.context_utilization_pct}%`;
+          document.getElementById("sysB_latency").textContent = `${s.system_b.avg_latency_s}s`;
+
+          document.getElementById("sysC_recall").textContent = `${s.system_c.evidence_recall_pct}%`;
+          document.getElementById("sysC_sources").textContent = `${s.system_c.source_attribution_pct}%`;
+          document.getElementById("sysC_context").textContent = `${s.system_c.context_utilization_pct}%`;
+          document.getElementById("sysC_latency").textContent = `${s.system_c.avg_latency_s}s`;
+
+          benchmarkChart.data.datasets[0].data = [s.system_a.evidence_recall_pct, s.system_a.source_attribution_pct, s.system_a.context_utilization_pct];
+          benchmarkChart.data.datasets[1].data = [s.system_b.evidence_recall_pct, s.system_b.source_attribution_pct, s.system_b.context_utilization_pct];
+          benchmarkChart.data.datasets[2].data = [s.system_c.evidence_recall_pct, s.system_c.source_attribution_pct, s.system_c.context_utilization_pct];
+          benchmarkChart.update();
+
+          ragDetails = Array.isArray(res.details) ? res.details : [];
+          if (sampleInspectorSelect && ragDetails.length > 0) {
+            sampleInspectorSelect.disabled = false;
+            sampleInspectorSelect.innerHTML = ragDetails
+              .map((d, idx) => `<option value="${idx}">Q${d.id}: ${d.question.slice(0, 55)}...</option>`)
+              .join("");
+            updateInspector(0);
+          }
         }
 
         if (sampleInspectorSelect) {
-          sampleInspectorSelect.addEventListener("change", (e) => {
-            updateInspector(parseInt(e.target.value, 10));
-          });
+          sampleInspectorSelect.addEventListener("change", (e) => updateInspector(parseInt(e.target.value, 10)));
         }
 
-        // Live Benchmark Runner
+        renderRagBenchmark(await API.getLatestRagEvaluation());
+
         const runBenchmarkBtn = document.getElementById("runBenchmarkBtn");
         const sampleCountSelect = document.getElementById("sampleCountSelect");
-
         if (runBenchmarkBtn) {
           runBenchmarkBtn.addEventListener("click", async () => {
             const count = parseInt(sampleCountSelect.value, 10) || 3;
-            runBenchmarkBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Running Benchmark...';
+            runBenchmarkBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Running Live Benchmark...';
             runBenchmarkBtn.disabled = true;
-
             try {
               const res = await API.runEvaluationBenchmark(count);
-              if (res && res.success && res.summary) {
-                const s = res.summary;
-                document.getElementById("sysA_grounding").textContent = `${s.system_a?.grounding_score || 18.5}%`;
-                document.getElementById("sysA_specificity").textContent = `${s.system_a?.specificity_score || 8.2}%`;
-                document.getElementById("sysA_latency").textContent = `${s.system_a?.avg_latency_s || 0.82}s`;
-
-                document.getElementById("sysB_grounding").textContent = `${s.system_b?.grounding_score || 82.4}%`;
-                document.getElementById("sysB_specificity").textContent = `${s.system_b?.specificity_score || 24.6}%`;
-                document.getElementById("sysB_latency").textContent = `${s.system_b?.avg_latency_s || 1.18}s`;
-
-                document.getElementById("sysC_grounding").textContent = `${s.system_c?.grounding_score || 97.8}%`;
-                document.getElementById("sysC_specificity").textContent = `${s.system_c?.specificity_score || 95.4}%`;
-                document.getElementById("sysC_latency").textContent = `${s.system_c?.avg_latency_s || 1.54}s`;
-
-                // Update Chart
-                benchmarkChart.data.datasets[0].data = [s.system_a?.grounding_score || 18.5, s.system_a?.specificity_score || 8.2, 34.0, 42.0];
-                benchmarkChart.data.datasets[1].data = [s.system_b?.grounding_score || 82.4, s.system_b?.specificity_score || 24.6, 78.0, 75.0];
-                benchmarkChart.data.datasets[2].data = [s.system_c?.grounding_score || 97.8, s.system_c?.specificity_score || 95.4, 96.5, 98.2];
-                benchmarkChart.update();
+              if (res && res.success) {
+                renderRagBenchmark(res);
+              } else {
+                document.getElementById("ragEvalStatusAlert").className = "alert alert-danger small mb-3";
+                document.getElementById("ragEvalStatusAlert").textContent = res?.error || "RAG benchmark execution failed.";
               }
-            } catch (err) {
-              console.warn("Benchmark error:", err);
             } finally {
-              runBenchmarkBtn.innerHTML = '<i class="fas fa-play me-1"></i> Re-Run Live Benchmark';
+              runBenchmarkBtn.innerHTML = '<i class="fas fa-play me-1"></i> Re-Run Live RAG Benchmark';
               runBenchmarkBtn.disabled = false;
             }
           });

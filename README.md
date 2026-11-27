@@ -1,142 +1,239 @@
-# AgriTwin-RAG
+# 🌾 AgriTwin-RAG
 
-**A Digital Twin-Based Precision Agriculture Platform** integrating real-time weather telemetry, soil intelligence, Sentinel-2 satellite NDVI monitoring, deep-learning crop disease detection with Explainable AI (Grad-CAM), biophysical farm risk prediction, and a multilingual Retrieval-Augmented Generation (RAG) agricultural assistant.
-
----
-
-## Key Features
-
-- **Precision Farm Digital Twin:** Centralizes farm location, crop profile, live weather, soil properties, and satellite vegetation vigor into a unified state (`FarmContext`) with multi-tenant farmer isolation via SQLite.
-- **Sentinel-2 Satellite Intelligence & NDVI Monitoring:**
-  - Fetches real **Sentinel-2 Level-2A** multispectral imagery via Microsoft Planetary Computer STAC (with SAS token authentication and progressive search window expansion) and Element 84 Earth Search AWS STAC fallback.
-  - Computes spatial-median **NDVI** from Band 8 (NIR, 842 nm) and Band 4 (Red, 665 nm) using $\text{NDVI} = \frac{\text{NIR} - \text{Red}}{\text{NIR} + \text{Red}}$ and serves live true-color RGB satellite previews.
-- **Live Weather & Location Services:**
-  - Real-time meteorological telemetry via **OpenWeather API** and interactive farm coordinate selection/reverse geocoding via **Google Maps / Nominatim**.
-- **Soil Intelligence:**
-  - Rhizosphere soil profile retrieval (pH, moisture/water content, clay/sand/silt, organic carbon, nitrogen) powered by **ISRIC SoilGrids 2.0**.
-- **AI Crop Disease Detection & Explainable AI (XAI):**
-  - PyTorch image classification model (`models/rice_disease_model.pth`) trained to detect 5 rice leaf classes: `Bacterial Leaf Blight`, `Brown Spot`, `Leaf Blast`, `Sheath Blight`, and `Healthy`.
-  - Generates **Grad-CAM** visual explanations and pairs detections with ICAR-grounded treatment advisories.
-- **Multilingual RAG Agricultural Copilot:**
-  - Answers farmer queries in **English, Telugu, Tamil, and Hindi** (text & voice) using **ChromaDB** vector search over `rag/documents/icar_crop_management.pdf` (`sentence-transformers` embeddings) + **Groq LLM** inference, with intelligent query routing to live farm telemetry.
-- **4-Tier Farm Risk Prediction & Reporting:**
-  - Evaluates Irrigation, Crop Stress, Disease, and Overall farm risk, generates prioritized agronomic recommendations, and exports farm reports.
+**AgriTwin-RAG** is an AI-powered Agricultural Intelligence Platform that combines a Retrieval-Augmented Generation (RAG) chatbot with real-time environmental data, crop disease detection, satellite imagery, and digital twin simulation — all in a unified web dashboard for farmers and agronomists.
 
 ---
 
-## Tech Stack
+## ✨ Features
 
-- **Backend:** Python 3.11, Flask 3.0.3, SQLite (`backend/database/db.py`)
-- **Frontend:** HTML5, CSS3, Bootstrap 5, Vanilla JavaScript (`frontend/`)
-- **RAG & LLM:** ChromaDB, Sentence-Transformers, PyMuPDF, Groq API
-- **Machine Learning & Vision:** PyTorch, Torchvision, Grad-CAM, NumPy, Pillow
-- **External APIs & Data Sources:**
-  - Microsoft Planetary Computer STAC & Data API + Earth Search AWS STAC (Sentinel-2 L2A)
-  - OpenWeather API (Live weather)
-  - ISRIC SoilGrids 2.0 (Soil properties)
-  - Google Maps API (Location & geocoding)
+| Feature | Description |
+|---|---|
+| 🤖 **RAG Assistant** | Chat with an AI trained on ICAR agricultural documents; ask crop management, pest control, and soil health questions in natural language |
+| 🌤️ **Weather Intelligence** | Real-time weather via OpenWeatherMap API with agricultural advisories |
+| 🛰️ **Satellite Imagery** | NDVI, NDMI, and EVI indices from Microsoft Planetary Computer (Sentinel-2) |
+| 🌿 **Crop Disease Detection** | ML-powered rice disease identification from uploaded images (custom-trained CNN) |
+| 📊 **Dashboard** | Unified agricultural intelligence dashboard with live sensor metrics and activity feed |
+| 📋 **Farm Reports** | Automatically generate and download professional PDF reports from RAG chat conversations |
+| 🌍 **Soil Analysis** | Soil property lookup by GPS coordinates using global ISRIC SoilGrids API |
+| 🔮 **Digital Twin** | IoT sensor simulation and threshold alert monitoring |
+| 📈 **Model Evaluation** | RAG and ML model performance metrics and benchmarks |
 
 ---
 
-## Project Structure
+## 📁 Project Structure
 
-```text
+```
 AgriTwin-RAG/
-├── backend/
-│   ├── app.py                     # Main Flask application & REST API endpoints
-│   ├── database/                  # SQLite schema & multi-tenant DB helpers (db.py, agritwin.db)
-│   ├── services/                  # Disease inference & Grad-CAM XAI (disease_service.py)
-│   ├── rag/                       # RAG pipeline, query router, LLM & farm context
-│   ├── models/                    # Trained PyTorch weights & class_names.json
-│   └── test_*.py                  # Backend, auth, RAG, and endpoint test suites
-├── frontend/
-│   ├── index.html                 # Landing entry page
-│   ├── dashboard.html             # Farmer precision agriculture dashboard
-│   ├── satellite.html             # Sentinel-2 imagery & NDVI monitoring page
-│   ├── crop-disease.html          # Leaf disease upload & Grad-CAM diagnostics
-│   ├── assistant.html             # Multilingual voice & text RAG copilot
-│   ├── weather.html, soil.html, digital-twin.html, prediction.html, ...
-│   ├── css/                       # Master design system & page styles
-│   └── js/                        # API client, FarmState manager, charts, voice & auth
-├── rag/
-│   ├── documents/                 # ICAR crop management PDF knowledge base
-│   ├── retriever.py               # ChromaDB vector retriever
-│   ├── query_router.py            # Intent classification (telemetry vs ICAR RAG)
-│   ├── llm_service.py             # Groq LLM integration & multilingual response
-│   ├── direct_responder.py        # Direct live-telemetry responses
-│   └── farm_context.py            # Unified farm context builder
-├── models/                        # Rice disease model weights & class labels
-├── scripts/                       # Verification, satellite test, and security scanner scripts
-├── requirements.txt               # Python dependencies
-└── .gitignore                     # Excludes .env, .venv, raw image datasets, and caches
+├── backend/                    # Python Flask API server
+│   ├── app.py                  # Main Flask application (all routes)
+│   ├── requirements.txt        # Python dependencies
+│   ├── .env                    # 🔒 Local secrets — NEVER commit (see .env.example)
+│   ├── database/
+│   │   └── db.py               # SQLite ORM and schema management
+│   ├── rag/
+│   │   ├── llm_service.py      # Groq LLM integration
+│   │   ├── retriever.py        # ChromaDB vector retrieval
+│   │   ├── query_router.py     # Intent classification and routing
+│   │   ├── farm_context.py     # Farm-aware context injection
+│   │   ├── documents/          # Source PDFs (ICAR crop management guides)
+│   │   └── chroma_db/          # 🔒 Generated vector DB — not committed
+│   ├── services/
+│   │   ├── disease_service.py  # Crop disease ML inference service
+│   │   └── report_generator.py # Chat-to-PDF report generation
+│   ├── models/                 # 🔒 Trained .pth weights — not committed (large files)
+│   └── dataset/                # Training dataset metadata
+├── frontend/                   # Static HTML/CSS/JS web application
+│   ├── index.html              # Landing page
+│   ├── login.html              # Authentication page
+│   ├── dashboard.html          # Main dashboard
+│   ├── assistant.html          # RAG chat interface
+│   ├── weather.html            # Weather page
+│   ├── satellite.html          # Satellite imagery page
+│   ├── crop-disease.html       # Disease detection page
+│   ├── soil.html               # Soil analysis page
+│   ├── digital-twin.html       # Digital twin simulator
+│   ├── prediction.html         # Crop yield prediction
+│   ├── reports.html            # Farm reports management
+│   ├── evaluation.html         # Model evaluation metrics
+│   ├── settings.html           # Settings & provenance
+│   ├── location.html           # Location configuration
+│   ├── css/
+│   │   └── style.css           # Global styles (green agricultural theme)
+│   └── js/
+│       ├── api.js              # Backend API client
+│       ├── app.js              # App initialization and navigation
+│       ├── auth.js             # Authentication management
+│       ├── crop-disease.js     # Disease detection UI logic
+│       ├── farmState.js        # Farm state management
+│       └── location.js         # Geolocation utilities
+├── data/                       # Training images (large datasets — gitignored)
+├── scripts/                    # Utility and test scripts
+├── .env.example                # Environment variable template (commit this)
+├── .gitignore                  # Git exclusion rules
+└── README.md                   # This file
 ```
 
 ---
 
-## Setup & Installation
+## 🚀 Quick Start
 
-### 1. Clone the Repository
+### Prerequisites
+
+- Python 3.10+
+- pip
+- A modern web browser
+- API keys (see [Environment Variables](#environment-variables))
+
+### 1. Clone the repository
+
 ```bash
 git clone https://github.com/punatiganesh/AgriTwin-RAG.git
 cd AgriTwin-RAG
 ```
 
-### 2. Create Virtual Environment & Install Dependencies
+### 2. Set up the Python environment
+
 ```bash
+cd backend
 python -m venv .venv
-# Windows (PowerShell):
-.\.venv\Scripts\Activate.ps1
-# Linux / macOS:
-# source .venv/bin/activate
+# Windows:
+.venv\Scripts\activate
+# macOS/Linux:
+source .venv/bin/activate
 
 pip install -r requirements.txt
 ```
 
-### 3. Configure Environment Variables
-Create a `.env` file in the project root (and/or `backend/.env`) with your API keys:
+### 3. Configure environment variables
 
-```env
-SECRET_KEY=your-flask-secret-key
-GROQ_API_KEY=your-groq-api-key
-GROQ_MODEL=openai/gpt-oss-20b
-OPENWEATHER_API_KEY=your-openweather-api-key
-GOOGLE_MAPS_API_KEY=your-google-maps-api-key
-# Optional (for higher Planetary Computer rate limits):
-PLANETARY_COMPUTER_API_KEY=
+```bash
+# Copy the template
+cp ../.env.example .env   # (or copy .env.example to backend/.env on Windows)
+
+# Edit backend/.env and fill in your API keys
 ```
 
-### 4. Run the Application
+See [Environment Variables](#environment-variables) for details.
+
+### 4. Start the backend server
+
 ```bash
-cd backend
+# From the backend/ directory, with virtual env active:
 python app.py
 ```
-Then open your browser at **http://127.0.0.1:5000**.
+
+The server starts at `http://127.0.0.1:5000`.
+
+### 5. Open the frontend
+
+Open `frontend/index.html` in a browser, or serve it with a static file server:
+
+```bash
+# Using Python's built-in server (from project root):
+python -m http.server 5500 --directory frontend
+# Then open: http://127.0.0.1:5500
+```
+
+> **Note:** The frontend expects the Flask backend at `http://127.0.0.1:5000`. Both must be running simultaneously.
 
 ---
 
-## Core API Endpoints
+## 🔑 Environment Variables
 
-| Category | Endpoint | Method | Description |
-| :--- | :--- | :--- | :--- |
-| **Auth** | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/user` | `POST` / `GET` | Farmer registration, session auth, and profile |
-| **Farm Context** | `/api/farm-context`, `/api/farm/location`, `/api/farm/refresh` | `GET` / `POST` / `PUT` | Manage farm coordinates, crop details, and telemetry |
-| **Satellite & NDVI** | `/api/ndvi`, `/api/satellite/ndvi`, `/api/satellite/image` | `GET` | Sentinel-2 L2A NDVI calculation & RGB visual preview |
-| **Weather & Soil** | `/api/weather`, `/api/soil` | `GET` | OpenWeather telemetry & ISRIC SoilGrids profile |
-| **Crop Disease** | `/api/disease/predict`, `/api/disease/status`, `/api/disease/advisory` | `POST` / `GET` | Rice disease classification, Grad-CAM, and ICAR advisory |
-| **RAG Assistant** | `/api/rag/chat`, `/api/rag/health` | `POST` / `GET` | Multilingual agricultural Q&A grounded in ICAR PDF & live data |
-| **Risk & Reports** | `/api/farm-risk`, `/api/recommendations`, `/api/reports/generate` | `GET` / `POST` | 4-tier risk evaluation, recommendations, and reports |
+Create `backend/.env` based on `.env.example`:
+
+| Variable | Required | Description |
+|---|---|---|
+| `SECRET_KEY` | ✅ Yes | Flask session secret key — use a long random string |
+| `GROQ_API_KEY` | ✅ Yes | [Groq Cloud](https://console.groq.com) API key for LLM inference |
+| `GROQ_MODEL` | ✅ Yes | Groq model name (e.g. `llama-3.1-8b-instant`) |
+| `OPENWEATHER_API_KEY` | ✅ Yes | [OpenWeatherMap](https://openweathermap.org/api) API key |
+| `GOOGLE_MAPS_API_KEY` | ✅ Yes | [Google Maps](https://developers.google.com/maps) API key (for geocoding) |
+| `PLANETARY_COMPUTER_API_KEY` | ⬜ Optional | [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/) key for Sentinel-2 imagery |
+| `ALLOWED_ORIGINS` | ⬜ Optional | Comma-separated CORS origins (defaults to localhost:5000 and localhost:5500) |
 
 ---
 
-## Running Tests
+## 🏗️ Technology Stack
 
-From the `backend/` directory:
-```bash
-python test_auth_system.py
-python -m unittest test_dynamic_location.py
-```
+| Layer | Technology |
+|---|---|
+| **Backend** | Python 3.10, Flask, SQLite |
+| **RAG Pipeline** | ChromaDB, sentence-transformers, Groq LLM API |
+| **ML/CV** | PyTorch, torchvision (custom CNN for rice disease) |
+| **Weather** | OpenWeatherMap API |
+| **Satellite** | Microsoft Planetary Computer (Sentinel-2 / STAC) |
+| **Soil** | ISRIC SoilGrids REST API |
+| **Frontend** | HTML5, CSS3, Vanilla JavaScript, Chart.js |
+| **Reports** | ReportLab (PDF generation) |
+| **Auth** | Flask sessions with bcrypt password hashing |
 
-To verify Sentinel-2 satellite retrieval & NDVI calculation from the project root:
-```bash
-python scripts/verify_satellite_ndvi.py
-```
+---
+
+## 🌐 Backend API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/auth/register` | User registration |
+| `POST` | `/api/auth/login` | User login |
+| `POST` | `/api/auth/logout` | User logout |
+| `GET` | `/api/auth/status` | Session status |
+| `POST` | `/api/chat` | RAG chat message |
+| `GET` | `/api/chat/history` | Chat history for current session |
+| `GET` | `/api/chat/sessions` | All past chat sessions |
+| `POST` | `/api/reports/generate` | Generate PDF report from chat session |
+| `GET` | `/api/reports/list` | List all generated reports |
+| `GET` | `/api/reports/download/<id>` | Download a report PDF |
+| `GET` | `/api/weather` | Current weather by coordinates |
+| `POST` | `/api/disease/detect` | Crop disease detection from image upload |
+| `GET` | `/api/satellite/imagery` | Satellite indices for a location |
+| `GET` | `/api/soil/properties` | Soil properties by coordinates |
+| `GET` | `/api/dashboard/metrics` | Dashboard summary metrics |
+| `GET` | `/api/dashboard/activity` | Recent activity feed |
+| `GET` | `/api/evaluation/results` | ML and RAG evaluation results |
+
+---
+
+## 🗄️ Database
+
+AgriTwin-RAG uses **SQLite** (`backend/database/agritwin.db`) managed via `backend/database/db.py`.
+
+The database is **automatically initialized** on first run with the required schema.
+
+> ⚠️ `agritwin.db` is excluded from version control (contains real user data). The schema is recreated from `db.py` on first startup.
+
+---
+
+## 🤖 ML Model — Rice Disease Detection
+
+The crop disease model (`backend/models/rice_disease_model.pth`) is a custom-trained CNN (torchvision ResNet backbone) for multi-class rice disease classification.
+
+> ⚠️ Large model weights (`.pth` files) are **not stored in this repository** due to size constraints. Place trained weights in `backend/models/` before running the disease detection feature.
+
+---
+
+## 🚢 Deployment Notes
+
+For production deployment:
+
+1. **Change the Flask host:** In `backend/app.py`, update the `app.run()` call:
+   ```python
+   app.run(host="0.0.0.0", port=5000, debug=False)
+   ```
+2. **Set `SECRET_KEY`** to a cryptographically random value.
+3. **Set `ALLOWED_ORIGINS`** in `.env` to your actual frontend domain.
+4. **Use a production WSGI server** (Gunicorn, uWSGI) instead of `app.run()`.
+5. **Serve the frontend** via Nginx or a CDN.
+6. **Store model weights** via Git LFS or an artifact store (S3, GCS).
+
+---
+
+## 📄 License
+
+This project is for educational and research purposes.
+
+---
+
+## 👨‍💻 Author
+
+**Punati Ganesh** — AgriTwin-RAG Agricultural Intelligence Platform

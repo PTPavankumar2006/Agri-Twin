@@ -91,9 +91,8 @@ class AgriTwinAuthTestSuite(unittest.TestCase):
         data = res.get_json()
         self.assertTrue(data["success"])
         self.assertEqual(data["farmer"]["name"], "Ramesh Patel")
-        self.assertTrue(data["has_farm"])
-        self.assertAlmostEqual(data["farm"]["latitude"], 9.571529)
-        self.assertAlmostEqual(data["farm"]["longitude"], 77.675734)
+        self.assertFalse(data["has_farm"])
+        self.assertIsNone(data["farm"])
 
         # Duplicate registration attempt
         res_dup = self.client.post("/api/auth/register", json={
@@ -123,20 +122,20 @@ class AgriTwinAuthTestSuite(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         data = res.get_json()
         self.assertTrue(data["success"])
-        self.assertTrue(data["has_farm"])
+        self.assertFalse(data["has_farm"])
 
         # Access Dashboard directly (no farm-setup step)
         res_dash = self.client.get("/dashboard.html")
         self.assertEqual(res_dash.status_code, 200)
 
-        # Verify FarmContext uses configured baseline coordinates (9.571529, 77.675734)
+        # Verify FarmContext has no invented coordinates or crop for an unconfigured farm
         res_ctx = self.client.get("/api/farm-context")
         self.assertEqual(res_ctx.status_code, 200)
         ctx = res_ctx.get_json()["farm_context"]
-        self.assertAlmostEqual(ctx["location"]["latitude"], 9.571529)
-        self.assertAlmostEqual(ctx["location"]["longitude"], 77.675734)
-        self.assertEqual(ctx["crop"]["name"], "Rice (Paddy)")
-        print("  [PASSED] Direct Login -> Dashboard flow without farm-setup verified.")
+        self.assertIsNone(ctx["location"]["latitude"])
+        self.assertIsNone(ctx["location"]["longitude"])
+        self.assertIsNone(ctx["crop"]["name"])
+        print("  [PASSED] Direct Login -> Dashboard flow requires farm setup.")
 
     def test_04_multi_tenant_isolation(self):
         print("\n--- Test 04: Multi-Tenant Data Isolation ---")
@@ -223,20 +222,6 @@ class AgriTwinAuthTestSuite(unittest.TestCase):
         feed1 = res1_feed.get_json()["feedback"]
         self.assertEqual(len(feed1), 0)
         print("  [PASSED] Multi-tenant data isolation strictly enforced.")
-
-    def test_05_demo_farmer_account(self):
-        print("\n--- Test 05: Seeded Demo Account ---")
-        res = self.client.post("/api/auth/login", json={
-            "identifier": "demo@agritwin.com",
-            "password": "Demo@1234"
-        })
-        self.assertEqual(res.status_code, 200)
-        data = res.get_json()
-        self.assertTrue(data["has_farm"])
-        self.assertEqual(data["farm"]["farm_name"], "Srivilliputhur Demo Farm")
-        self.assertAlmostEqual(data["farm"]["latitude"], 9.571529)
-        self.assertAlmostEqual(data["farm"]["longitude"], 77.675734)
-        print("  [PASSED] Demo farmer account authenticated with Srivilliputhur baseline.")
 
     def test_06_logout_and_revocation(self):
         print("\n--- Test 06: Logout & Session Revocation ---")

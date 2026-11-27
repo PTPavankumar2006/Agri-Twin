@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AgriTwin-RAG — Farm Intelligence Reports & Audit Logs</title>
+    <title>AgriTwin-RAG — My Farm Reports</title>
     <!-- Font Awesome Icons -->
     <link
       rel="stylesheet"
@@ -16,25 +16,10 @@
     />
     <!-- Master AgriTech Design System -->
     <link rel="stylesheet" href="css/style.css" />
-    <style>
-      @media print {
-        .app-sidebar, .app-topbar, .btn, .no-print {
-          display: none !important;
-        }
-        .app-main-wrapper {
-          margin-left: 0 !important;
-          padding: 0 !important;
-        }
-        .app-panel {
-          border: 1px solid #ddd !important;
-          box-shadow: none !important;
-        }
-      }
-    </style>
   </head>
   <body>
     <div class="app-layout">
-            <!-- ==================== LEFT SIDEBAR ==================== -->
+      <!-- ==================== LEFT SIDEBAR ==================== -->
       <aside class="app-sidebar" id="appSidebar">
         <!-- Brand Header -->
         <div class="sidebar-brand">
@@ -93,7 +78,7 @@
             <li>
               <a href="satellite.html" class="nav-item">
                 <i class="fas fa-satellite nav-icon"></i>
-                <span class="nav-label">Satellite & NDVI</span>
+                <span class="nav-label">Satellite &amp; NDVI</span>
               </a>
             </li>
             <li>
@@ -124,12 +109,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -151,15 +130,9 @@
               </a>
             </li>
             <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
-              </a>
-            </li>
-            <li>
               <a href="settings.html" class="nav-item">
                 <i class="fas fa-cog nav-icon"></i>
-                <span class="nav-label">Settings & Provenance</span>
+                <span class="nav-label">Settings &amp; Provenance</span>
               </a>
             </li>
           </ul>
@@ -176,11 +149,16 @@
             <a
               href="settings.html"
               class="user-action-btn"
-              title="Settings & Provenance"
+              title="Settings &amp; Provenance"
             >
               <i class="fas fa-cog"></i>
             </a>
-            <button class="user-action-btn btn-logout" id="logoutBtn" title="Sign Out / Logout" style="background:none;border:none;color:#ef4444;cursor:pointer;padding:6px;margin-left:4px;">
+            <button
+              class="user-action-btn btn-logout"
+              id="logoutBtn"
+              title="Sign Out / Logout"
+              style="background:none;border:none;color:#ef4444;cursor:pointer;padding:6px;margin-left:4px;"
+            >
               <i class="fas fa-sign-out-alt"></i>
             </button>
           </div>
@@ -199,11 +177,11 @@
               <i class="fas fa-bars"></i>
             </button>
             <div class="page-title-wrap">
-              <h1 class="page-title">Reports & Audit Logs</h1>
+              <h1 class="page-title">My Farm Reports</h1>
               <nav class="breadcrumb-trail">
-                <span>AI & Insights</span>
+                <span>Reports</span>
                 <i class="fas fa-chevron-right breadcrumb-sep"></i>
-                <span class="breadcrumb-active">Reports</span>
+                <span class="breadcrumb-active">Conversation Reports</span>
               </nav>
             </div>
           </div>
@@ -213,10 +191,6 @@
               <i class="fas fa-map-marker-alt text-success"></i>
               <span id="topbarLocationText">Set Farm Location</span>
             </a>
-            <button class="topbar-icon-btn" title="Notifications">
-              <i class="far fa-bell"></i>
-              <span class="notification-dot"></span>
-            </button>
             <div class="topbar-user-dropdown-wrap" id="userMenuWrapper">
               <button
                 class="topbar-user-btn"
@@ -243,7 +217,7 @@
                 <div class="dropdown-divider"></div>
                 <a href="settings.html" class="dropdown-item">
                   <i class="fas fa-user-cog"></i>
-                  <span>My Account & Settings</span>
+                  <span>My Account &amp; Settings</span>
                 </a>
                 <a href="location.html" class="dropdown-item">
                   <i class="fas fa-map-marker-alt"></i>
@@ -260,207 +234,186 @@
         </header>
 
         <main class="app-content">
-          <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2 no-print">
+          <!-- Page Header -->
+          <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
             <div>
-              <h2 class="fw-bold text-dark mb-1">FARM INTELLIGENCE AUDIT & EXPORT</h2>
-              <p class="text-muted mb-0">Comprehensive agronomic audit report linking real telemetry, biophysical risk, ICAR prescriptions, and farmer feedback decisions.</p>
+              <h2 class="fw-bold text-dark mb-1">My Farm Reports</h2>
+              <p class="text-muted mb-0">View, generate, and download reports created from your conversations with AgriTwin-RAG Assistant.</p>
             </div>
             <div class="d-flex gap-2">
-              <button class="btn btn-outline-success fw-bold" id="refreshReportBtn">
-                <i class="fas fa-sync-alt me-1"></i> Refresh Live Data
-              </button>
-              <button class="btn btn-success fw-bold" onclick="window.print()">
-                <i class="fas fa-print me-1"></i> Print / Export PDF
-              </button>
+              <a href="assistant.html" class="btn btn-success fw-bold">
+                <i class="fas fa-robot me-1"></i> Open RAG Assistant
+              </a>
             </div>
           </div>
 
-          <!-- Live Agronomic Executive Summary Card -->
-          <div class="app-panel mb-4">
-            <div class="panel-header-row border-bottom pb-3 mb-3">
-              <div class="d-flex align-items-center gap-3">
-                <div class="bg-success text-white p-3 rounded-3 fs-3">
-                  <i class="fas fa-clipboard-check"></i>
+          <div id="reportsStatusBanner" class="alert d-none small mb-4"></div>
+
+          <!-- A. Report Overview (Calculated strictly from saved database records) -->
+          <div class="row g-3 mb-4" id="reportsOverviewRow">
+            <div class="col-lg-3 col-sm-6">
+              <div class="metric-card h-100">
+                <div class="metric-card-top">
+                  <span class="metric-name">Total Generated Reports</span>
+                  <div class="metric-icon-wrap icon-wrap-emerald"><i class="fas fa-file-alt"></i></div>
                 </div>
-                <div>
-                  <h4 class="fw-bold text-dark mb-1" id="reportHeading">Comprehensive Field Intelligence Audit</h4>
-                  <div class="text-muted small">
-                    Farm ID: <strong id="rptFarmId">FARM-001</strong> • Target Field: <strong id="rptCrop">Rice (BPT 5204)</strong> • Generated: <span id="rptTimestamp">Just now</span>
-                  </div>
+                <div class="metric-value-row">
+                  <span class="metric-big-num" id="ovTotalReports">--</span>
                 </div>
+                <div class="metric-status-sub">Saved to your account</div>
               </div>
+            </div>
+
+            <div class="col-lg-3 col-sm-6">
+              <div class="metric-card h-100">
+                <div class="metric-card-top">
+                  <span class="metric-name">Generated This Month</span>
+                  <div class="metric-icon-wrap icon-wrap-teal"><i class="fas fa-calendar-check"></i></div>
+                </div>
+                <div class="metric-value-row">
+                  <span class="metric-big-num" id="ovMonthReports">--</span>
+                </div>
+                <div class="metric-status-sub">Current calendar month</div>
+              </div>
+            </div>
+
+            <div class="col-lg-3 col-sm-6">
+              <div class="metric-card h-100">
+                <div class="metric-card-top">
+                  <span class="metric-name">Latest Report Date</span>
+                  <div class="metric-icon-wrap icon-wrap-orange"><i class="fas fa-clock"></i></div>
+                </div>
+                <div class="metric-value-row">
+                  <span class="fw-bold fs-5 text-dark" id="ovLatestDate">--</span>
+                </div>
+                <div class="metric-status-sub">Most recent generation</div>
+              </div>
+            </div>
+
+            <div class="col-lg-3 col-sm-6">
+              <div class="metric-card h-100">
+                <div class="metric-card-top">
+                  <span class="metric-name">Farm-Linked Reports</span>
+                  <div class="metric-icon-wrap icon-wrap-rose"><i class="fas fa-tractor"></i></div>
+                </div>
+                <div class="metric-value-row">
+                  <span class="metric-big-num" id="ovFarmLinked">--</span>
+                </div>
+                <div class="metric-status-sub" id="ovFarmsCoveredSub">Associated with your farms</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Generate From Saved Conversation Helper -->
+          <div class="app-panel mb-4 d-none" id="quickGenerateFromChatPanel">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
               <div>
-                <span class="badge bg-success-subtle text-success border px-3 py-2 fs-6" id="rptOverallStatus">
-                  <i class="fas fa-check-circle me-1"></i> Optimal Field Health
-                </span>
+                <h6 class="fw-bold text-dark mb-1"><i class="fas fa-magic text-success me-1"></i> Generate Report From Saved Conversation</h6>
+                <div class="text-muted small">Select one of your past RAG Assistant conversations to build &amp; save a PDF/DOCX report directly.</div>
+              </div>
+              <div class="d-flex gap-2 flex-wrap align-items-center">
+                <select class="form-select form-select-sm" id="savedConvSelector" style="min-width: 260px;">
+                  <option value="">Select a saved conversation...</option>
+                </select>
+                <button class="btn btn-sm btn-success fw-bold" id="quickGenReportBtn" type="button" disabled>
+                  <i class="fas fa-file-medical me-1"></i> Generate Farm Report
+                </button>
               </div>
             </div>
+          </div>
 
-            <!-- Biophysical Telemetry Summary Matrix with Provenance -->
-            <div class="row g-3 mb-4">
-            <!-- Biophysical Telemetry Summary Matrix with Provenance -->
-            <div class="row g-3 mb-4">
-              <!-- Location & Microclimate -->
-              <div class="col-lg-3 col-md-6">
-                <div class="p-3 rounded bg-light border h-100">
-                  <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="text-muted small fw-bold text-uppercase"><i class="fas fa-cloud-sun text-warning me-1"></i> Microclimate</span>
-                    <span class="badge bg-success text-white" style="font-size: 0.65rem;">REAL DATA (OpenWeather)</span>
-                  </div>
-                  <div class="h4 fw-bold text-dark mb-1" id="rptTemp">--°C</div>
-                  <div class="small text-muted mb-2" id="rptWeatherDetails">Humidity: --% • Wind: -- m/s • Rain: -- mm</div>
-                  <div class="text-success small fw-semibold"><i class="fas fa-info-circle me-1"></i> Transpiration load: Grounded</div>
-                </div>
+          <!-- B. Report History Table (hidden when empty) -->
+          <div class="app-panel mb-4 d-none" id="reportsHistoryPanel">
+            <div class="panel-header-row border-bottom pb-2 mb-3">
+              <div class="panel-title">
+                <i class="fas fa-archive text-success"></i> Saved Conversation Reports
               </div>
-
-              <!-- Soil Physics -->
-              <div class="col-lg-3 col-md-6">
-                <div class="p-3 rounded bg-light border h-100">
-                  <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="text-muted small fw-bold text-uppercase"><i class="fas fa-tint text-primary me-1"></i> Soil Moisture</span>
-                    <span class="badge bg-success text-white" style="font-size: 0.65rem;">REAL DATA (SoilGrids)</span>
-                  </div>
-                  <div class="h4 fw-bold text-dark mb-1" id="rptSoilMoisture">--%</div>
-                  <div class="small text-muted mb-2" id="rptSoilDetails">Type: Clay Loam • pH: --</div>
-                  <div class="text-primary small fw-semibold"><i class="fas fa-layer-group me-1"></i> Topsoil 0–5 cm layer</div>
-                </div>
-              </div>
-
-              <!-- Satellite Canopy -->
-              <div class="col-lg-3 col-md-6">
-                <div class="p-3 rounded bg-light border h-100">
-                  <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="text-muted small fw-bold text-uppercase"><i class="fas fa-satellite text-info me-1"></i> Sentinel-2 NDVI</span>
-                    <span class="badge bg-success text-white" style="font-size: 0.65rem;">REAL DATA (Sentinel-2 L2A)</span>
-                  </div>
-                  <div class="h4 fw-bold text-dark mb-1" id="rptNdvi">--</div>
-                  <div class="small text-muted mb-2" id="rptCanopyDetails">Vigor: Observation active</div>
-                  <div class="text-success small fw-semibold"><i class="fas fa-check-circle me-1"></i> Latest available pass</div>
-                </div>
-              </div>
-
-              <!-- Risk Composite -->
-              <div class="col-lg-3 col-md-6">
-                <div class="p-3 rounded bg-light border h-100">
-                  <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="text-muted small fw-bold text-uppercase"><i class="fas fa-shield-alt text-danger me-1"></i> Stress Index</span>
-                    <span class="badge bg-info text-white" style="font-size: 0.65rem;">ICAR BIOPHYSICAL</span>
-                  </div>
-                  <div class="h4 fw-bold text-dark mb-1" id="rptStressIndex">Evaluating...</div>
-                  <div class="small text-muted mb-2">ICAR Growth Threshold Rule</div>
-                  <div class="text-muted small"><i class="fas fa-calculator me-1"></i> Soil Moisture vs Phenological Stage</div>
-                </div>
-              </div>
+              <span class="badge bg-light text-dark border" id="historyCountBadge">0 Reports</span>
             </div>
-
-            <!-- ICAR Prescription & Agronomic Guidance -->
-            <div class="p-3 rounded bg-light border mb-4">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <h5 class="fw-bold text-dark mb-0">
-                  <i class="fas fa-book-reader text-success me-2"></i> ICAR Grounded Advisory Prescription
-                </h5>
-                <span class="badge bg-dark text-white">ICAR Package of Practices</span>
-              </div>
-              <div class="text-dark small lh-lg" id="rptPrescriptionText">
-                1. <strong>Irrigation Scheduling:</strong> Maintain optimal root-zone moisture according to current crop phenological stage requirements.
-                <br>
-                2. <strong>Nutrient Management:</strong> Apply recommended dosage based on SoilGrids profile and stage-specific ICAR guidelines.
-                <br>
-                3. <strong>Field Monitoring:</strong> Monitor microclimate humidity and temperature for early pathogen surveillance.
-              </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle small mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th>Report ID</th>
+                    <th>Report Title</th>
+                    <th>Farm</th>
+                    <th>Generated Date</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="reportsTableBody"></tbody>
+              </table>
             </div>
+          </div>
 
-            <!-- Data Quality & Provenance Summary Table -->
-            <div class="mb-4">
-              <h5 class="fw-bold text-dark mb-2"><i class="fas fa-database text-primary me-2"></i> Data Provenance & Trust Matrix</h5>
-              <div class="table-responsive">
-                <table class="table table-sm table-bordered align-middle">
-                  <thead class="table-light">
-                    <tr>
-                      <th>Domain</th>
-                      <th>Data Source / Provider</th>
-                      <th>Acquisition Method</th>
-                      <th>Data Status</th>
-                      <th>Classification Label</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td><strong>Meteorology & Forecast</strong></td>
-                      <td>OpenWeather API</td>
-                      <td>Real-time Point Query by Farm Lat/Lon</td>
-                      <td><span class="badge bg-success">Live API Data</span></td>
-                      <td><span class="badge bg-success-subtle text-success border">LIVE WEATHER</span></td>
-                    </tr>
-                    <tr>
-                      <td><strong>Soil Moisture & Properties</strong></td>
-                      <td>ISRIC SoilGrids 2.0</td>
-                      <td>Standard Topsoil (0–5 cm) Gridded Pedological Model</td>
-                      <td><span class="badge bg-success">Gridded Profile</span></td>
-                      <td><span class="badge bg-success-subtle text-success border">SOIL INTELLIGENCE</span></td>
-                    </tr>
-                    <tr>
-                      <td><strong>Satellite Imagery & NDVI</strong></td>
-                      <td>Sentinel-2 Level-2A</td>
-                      <td>10m Multispectral NIR/Red Computation</td>
-                      <td><span class="badge bg-success">Latest Observation</span></td>
-                      <td><span class="badge bg-success-subtle text-success border">REMOTE SENSING</span></td>
-                    </tr>
-                    <tr>
-                      <td><strong>Biophysical Risk Assessment</strong></td>
-                      <td>Deterministic Biophysical Risk Engine</td>
-                      <td>Calculated via ICAR Agronomic Equations</td>
-                      <td><span class="badge bg-info text-dark">Rule Verified</span></td>
-                      <td><span class="badge bg-info-subtle text-info border">DETERMINISTIC MODEL</span></td>
-                    </tr>
-                    <tr>
-                      <td><strong>Agronomic Knowledge Base</strong></td>
-                      <td>ICAR Package of Practices (ChromaDB Vector Store)</td>
-                      <td>Vector Semantic Search & Dense Retrieval</td>
-                      <td><span class="badge bg-primary">Evidence Grounded</span></td>
-                      <td><span class="badge bg-primary-subtle text-primary border">ICAR EVIDENCE</span></td>
-                    </tr>
-                    <tr>
-                      <td><strong>Crop Disease Model</strong></td>
-                      <td>PyTorch MobileNetV2 Neural Network</td>
-                      <td>Visual Inference with Grad-CAM Attention Map</td>
-                      <td><span class="badge bg-success">Neural Classifier</span></td>
-                      <td><span class="badge bg-success-subtle text-success border">ML OBSERVATION</span></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+          <!-- D. Empty State (shown cleanly when 0 reports exist) -->
+          <div class="app-panel text-center py-5 d-none" id="reportsEmptyState">
+            <div class="mb-3">
+              <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-success-subtle text-success" style="width:72px;height:72px;font-size:2rem;">
+                <i class="fas fa-comments"></i>
+              </span>
             </div>
-
-            <!-- Farmer Action Feedback Decision Log -->
-            <div>
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <h5 class="fw-bold text-dark mb-0">
-                  <i class="fas fa-user-check text-success me-2"></i> Farmer Feedback & Decision Log (Closed Loop)
-                </h5>
-                <span class="badge bg-light text-dark border" id="feedbackCountBadge">0 Records</span>
-              </div>
-              <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                  <thead class="table-light">
-                    <tr>
-                      <th>Advisory Item</th>
-                      <th>Action Taken</th>
-                      <th>Notes / Modifications</th>
-                      <th>Timestamp</th>
-                      <th>Audit Status</th>
-                    </tr>
-                  </thead>
-                  <tbody id="farmerFeedbackTableBody">
-                    <tr>
-                      <td colspan="5" class="text-center text-muted py-3">No farmer feedback recorded yet.</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <h4 class="fw-bold text-dark mb-2">No reports generated yet.</h4>
+            <p class="text-muted mb-4 mx-auto" style="max-width: 520px;">
+              Start a conversation with AgriTwin-RAG Assistant and generate your first agricultural report.
+            </p>
+            <a href="assistant.html" class="btn btn-success fw-bold px-4">
+              <i class="fas fa-robot me-2"></i> Open RAG Assistant
+            </a>
           </div>
         </main>
+      </div>
+    </div>
+
+    <!-- Report Viewer Modal -->
+    <div class="modal fade" id="reportViewerModal" tabindex="-1" aria-labelledby="reportViewerModalTitle" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header bg-success text-white">
+            <div>
+              <h5 class="modal-title fw-bold mb-0" id="reportViewerModalTitle">Farm Conversation Report</h5>
+              <div class="small opacity-75" id="reportViewerModalSub">AgriTwin-RAG Grounded Report</div>
+            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-4" id="reportViewerModalBody"></div>
+          <div class="modal-footer bg-light justify-content-between">
+            <a href="#" class="btn btn-sm btn-outline-dark" id="modalOpenConversationLink">
+              <i class="fas fa-comments me-1"></i> View Original Conversation
+            </a>
+            <div class="d-flex gap-2">
+              <a href="#" class="btn btn-sm btn-danger fw-semibold" id="modalDownloadPdfLink">
+                <i class="fas fa-file-pdf me-1"></i> Download PDF
+              </a>
+              <a href="#" class="btn btn-sm btn-primary fw-semibold" id="modalDownloadDocxLink">
+                <i class="fas fa-file-word me-1"></i> Download DOCX
+              </a>
+              <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Original Conversation Modal -->
+    <div class="modal fade" id="origConvModal" tabindex="-1" aria-labelledby="origConvModalTitle" aria-hidden="true">
+      <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header bg-dark text-white">
+            <h5 class="modal-title fw-bold mb-0" id="origConvModalTitle">
+              <i class="fas fa-comments text-success me-2"></i>Original RAG Assistant Conversation
+            </h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-4" id="origConvModalBody"></div>
+          <div class="modal-footer bg-light">
+            <a href="#" class="btn btn-sm btn-success fw-semibold" id="continueInAssistantBtn">
+              <i class="fas fa-external-link-alt me-1"></i> Continue in RAG Assistant
+            </a>
+            <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -480,137 +433,306 @@
           });
         }
 
-        const rptTimestamp = document.getElementById("rptTimestamp");
-        if (rptTimestamp) {
-          rptTimestamp.textContent = new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+        const reportModal = window.bootstrap ? new bootstrap.Modal(document.getElementById("reportViewerModal")) : null;
+        const convModal = window.bootstrap ? new bootstrap.Modal(document.getElementById("origConvModal")) : null;
+
+        function escapeHtml(str) {
+          return String(str ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
         }
 
-        function populateReportFromState(state) {
-          if (!state) return;
-          const rptFarmId = document.getElementById("rptFarmId");
-          const rptCrop = document.getElementById("rptCrop");
-          const rptTemp = document.getElementById("rptTemp");
-          const rptWeatherDetails = document.getElementById("rptWeatherDetails");
-          const rptSoilMoisture = document.getElementById("rptSoilMoisture");
-          const rptSoilDetails = document.getElementById("rptSoilDetails");
-          const rptNdvi = document.getElementById("rptNdvi");
-          const rptCanopyDetails = document.getElementById("rptCanopyDetails");
-          const rptStressIndex = document.getElementById("rptStressIndex");
+        function fmtDate(val) {
+          if (!val) return "None";
+          const d = new Date(val);
+          return Number.isNaN(d.getTime()) ? String(val) : d.toLocaleString();
+        }
 
-          if (rptFarmId) rptFarmId.textContent = state.farm_id || "FARM-001";
-          if (rptCrop) {
-            const cName = state.crop?.name || "Rice";
-            const cVar = state.crop?.variety ? ` (${state.crop.variety})` : "";
-            const cStage = state.crop?.growth_stage ? ` • ${state.crop.growth_stage}` : "";
-            rptCrop.textContent = `${cName}${cVar}${cStage}`;
-          }
+        function showStatus(msg, type = "info") {
+          const el = document.getElementById("reportsStatusBanner");
+          if (!el) return;
+          el.className = `alert alert-${type} small mb-4`;
+          el.innerHTML = msg;
+          el.classList.remove("d-none");
+        }
 
-          if (rptTemp) {
-            const t = state.weather?.temperature;
-            rptTemp.textContent = t !== null && t !== undefined ? `${Number(t).toFixed(1)}°C` : "--°C";
-          }
-          if (rptWeatherDetails) {
-            const hum = state.weather?.humidity !== null && state.weather?.humidity !== undefined ? `${state.weather.humidity}%` : "--%";
-            const wind = state.weather?.wind_speed !== null && state.weather?.wind_speed !== undefined ? `${state.weather.wind_speed} m/s` : "-- m/s";
-            const rain = state.weather?.rainfall !== null && state.weather?.rainfall !== undefined ? `${state.weather.rainfall} mm` : "-- mm";
-            rptWeatherDetails.textContent = `Humidity: ${hum} • Wind: ${wind} • Rain: ${rain}`;
-          }
+        function renderReportModalHtml(report) {
+          const h = report.header || {};
+          const summary = report.summary || {};
+          const qa = report.qa_turns || [];
+          const findings = report.findings || {};
+          const measurements = report.measurements || [];
+          const sources = report.sources_references || [];
 
-          if (rptSoilMoisture) {
-            const m = state.soil?.moisture;
-            rptSoilMoisture.textContent = m !== null && m !== undefined ? `${Number(m).toFixed(1)}%` : "--%";
-          }
-          if (rptSoilDetails) {
-            const st = state.soil?.texture || state.soil?.soil_type || "Soil profile";
-            const ph = state.soil?.ph !== null && state.soil?.ph !== undefined ? Number(state.soil.ph).toFixed(2) : "--";
-            rptSoilDetails.textContent = `Texture: ${st} • pH: ${ph}`;
-          }
+          let html = `
+            <div class="p-3 rounded-3 border bg-success-subtle bg-opacity-10 mb-4">
+              <div class="text-success fw-bold small text-uppercase">${escapeHtml(h.brand || "AgriTwin-RAG Agricultural Intelligence")}</div>
+              <h4 class="fw-bold text-dark mt-1 mb-2">${escapeHtml(h.report_title || report.report_title)}</h4>
+              <div class="row g-2 small text-dark">
+                <div class="col-md-4"><strong>Report ID:</strong> ${escapeHtml(h.report_id || report.report_id || "--")}</div>
+                <div class="col-md-4"><strong>Farmer:</strong> ${escapeHtml(h.farmer_name || "Authenticated User")}</div>
+                <div class="col-md-4"><strong>Farm:</strong> ${escapeHtml(h.farm_name || report.farm_name || "Not associated")}${h.farm_code ? ` (${escapeHtml(h.farm_code)})` : ""}</div>
+                <div class="col-md-4"><strong>Conversation Ref:</strong> ${escapeHtml(h.conversation_reference || (report.conversation_id ? `CONV-${String(report.conversation_id).padStart(4, "0")}` : "--"))}</div>
+                <div class="col-md-4"><strong>Conversation Date:</strong> ${escapeHtml(h.conversation_date || "--")}</div>
+                <div class="col-md-4"><strong>Generated Date:</strong> ${escapeHtml(h.generated_at_display || fmtDate(report.generated_at))}</div>
+              </div>
+            </div>
+          `;
 
-          if (rptNdvi) {
-            const ndvi = state.satellite?.ndvi;
-            rptNdvi.textContent = ndvi !== null && ndvi !== undefined ? Number(ndvi).toFixed(4) : "--";
-          }
-          if (rptCanopyDetails) {
-            const veg = state.satellite?.vegetationStatus || state.satellite?.vegetation_status || "Latest Observation";
-            const acq = state.satellite?.acquisitionDate ? ` • ${state.satellite.acquisitionDate}` : "";
-            rptCanopyDetails.textContent = `Vigor: ${veg}${acq}`;
-          }
-
-          if (rptStressIndex && window.FarmState) {
-            const stress = FarmState.calculateStressScore(state);
-            rptStressIndex.textContent = stress.score !== null ? `${stress.category} (${stress.score}%)` : (stress.category || "UNAVAILABLE");
-            if (stress.score !== null) {
-              if (stress.score > 50) {
-                rptStressIndex.className = "h4 fw-bold text-danger mb-1";
-              } else if (stress.score > 25) {
-                rptStressIndex.className = "h4 fw-bold text-warning mb-1";
-              } else {
-                rptStressIndex.className = "h4 fw-bold text-success mb-1";
-              }
-            } else {
-              rptStressIndex.className = "h4 fw-bold text-muted mb-1";
+          if (summary.main_problem || (summary.key_points || []).length > 0) {
+            html += `<div class="mb-4"><h6 class="fw-bold text-success border-bottom pb-1">Conversation Summary</h6>`;
+            if (summary.main_problem) html += `<p class="small mb-2"><strong>Primary Topic:</strong> ${escapeHtml(summary.main_problem)}</p>`;
+            if ((summary.key_points || []).length > 0) {
+              html += `<ul class="small mb-0">${summary.key_points.map(k => `<li>${escapeHtml(k)}</li>`).join("")}</ul>`;
             }
+            html += `</div>`;
           }
+
+          if (qa.length > 0) {
+            html += `<div class="mb-4"><h6 class="fw-bold text-success border-bottom pb-1">Farmer Questions &amp; Assistant Responses</h6>`;
+            qa.forEach((t) => {
+              const srcs = [...(t.sources || []).map(s => typeof s === "object" ? `${s.source || "ICAR"} (p. ${s.page || "N/A"})` : String(s)), ...(t.data_sources || [])];
+              html += `
+                <div class="p-3 border rounded mb-2 bg-light">
+                  <div class="fw-bold text-dark small mb-1">Q${t.turn}. ${escapeHtml(t.question)}</div>
+                  <div class="small text-secondary mb-1">${escapeHtml(t.answer).replace(/\n/g, "<br>")}</div>
+                  ${srcs.length ? `<div class="text-muted" style="font-size:0.75rem;"><em>Sources / Data Used: ${escapeHtml([...new Set(srcs)].join(", "))}</em></div>` : ""}
+                </div>
+              `;
+            });
+            html += `</div>`;
+          }
+
+          const findingCats = Object.entries(findings);
+          if (findingCats.length > 0) {
+            html += `<div class="mb-4"><h6 class="fw-bold text-success border-bottom pb-1">Agricultural Findings</h6>`;
+            findingCats.forEach(([cat, items]) => {
+              html += `<div class="fw-semibold small text-dark mt-2">${escapeHtml(cat)}</div><ul class="small mb-1">`;
+              items.forEach((it) => {
+                html += `<li><strong>[${escapeHtml(it.turn)} — ${escapeHtml(it.basis)}]:</strong> ${escapeHtml(it.finding)}</li>`;
+              });
+              html += `</ul>`;
+            });
+            html += `</div>`;
+          }
+
+          if (measurements.length > 0) {
+            html += `
+              <div class="mb-4">
+                <h6 class="fw-bold text-success border-bottom pb-1">Important Measurements &amp; Data Referenced</h6>
+                <div class="table-responsive">
+                  <table class="table table-sm table-bordered small align-middle mb-0">
+                    <thead class="table-dark"><tr><th>Parameter</th><th>Value</th><th>Unit</th><th>Source</th><th>Classification</th></tr></thead>
+                    <tbody>
+                      ${measurements.map(m => `<tr><td>${escapeHtml(m.parameter)}</td><td><strong>${escapeHtml(m.value)}</strong></td><td>${escapeHtml(m.unit)}</td><td>${escapeHtml(m.source)}</td><td>${escapeHtml(m.classification)}</td></tr>`).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `;
+          }
+
+          if (sources.length > 0) {
+            html += `
+              <div class="mb-4">
+                <h6 class="fw-bold text-success border-bottom pb-1">Sources &amp; References</h6>
+                <div class="table-responsive">
+                  <table class="table table-sm table-bordered small align-middle mb-0">
+                    <thead class="table-primary"><tr><th>Source Name</th><th>Reference</th><th>Type</th><th>Timestamp</th></tr></thead>
+                    <tbody>
+                      ${sources.map(s => `<tr><td>${escapeHtml(s.source_name)}</td><td>${escapeHtml(s.reference_detail)}</td><td>${escapeHtml(s.source_type)}</td><td>${escapeHtml(s.timestamp)}</td></tr>`).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `;
+          }
+
+          if (report.conclusion) {
+            html += `
+              <div class="p-3 border rounded bg-white">
+                <h6 class="fw-bold text-success mb-1">Conclusion</h6>
+                <p class="small mb-2">${escapeHtml(report.conclusion)}</p>
+                ${report.caveat ? `<div class="text-muted" style="font-size:0.75rem;">${escapeHtml(report.caveat)}</div>` : ""}
+              </div>
+            `;
+          }
+
+          return html;
         }
 
-        // Subscribe to FarmState
-        if (window.FarmState) {
-          FarmState.subscribe(populateReportFromState);
-          populateReportFromState(FarmState.getState());
-        }
-
-        // Load Farmer Feedback List
-        async function loadFeedbackLogs() {
+        async function loadQuickConversations() {
+          const panel = document.getElementById("quickGenerateFromChatPanel");
+          const sel = document.getElementById("savedConvSelector");
+          const btn = document.getElementById("quickGenReportBtn");
           try {
-            const res = await API.getFarmerFeedbackList();
-            if (res && res.success && res.feedback && res.feedback.length > 0) {
-              const tbody = document.getElementById("farmerFeedbackTableBody");
-              const badge = document.getElementById("feedbackCountBadge");
-              if (badge) badge.textContent = `${res.feedback.length} Records`;
-              if (tbody) {
-                tbody.innerHTML = "";
-                res.feedback.reverse().forEach(item => {
-                  const tr = document.createElement("tr");
-                  let actionBadge = `<span class="badge bg-success"><i class="fas fa-check me-1"></i> ACCEPTED</span>`;
-                  if (item.action === "modified") {
-                    actionBadge = `<span class="badge bg-warning text-dark"><i class="fas fa-edit me-1"></i> MODIFIED</span>`;
-                  } else if (item.action === "ignored") {
-                    actionBadge = `<span class="badge bg-secondary"><i class="fas fa-times me-1"></i> IGNORED</span>`;
-                  }
-
-                  const timeStr = item.timestamp ? new Date(item.timestamp).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" }) : "Recent";
-
-                  tr.innerHTML = `
-                    <td><strong>${item.recommendation_id || 'Advisory Plan'}</strong></td>
-                    <td>${actionBadge}</td>
-                    <td>${item.feedback_notes || 'Confirmed by farmer'}</td>
-                    <td>${timeStr}</td>
-                    <td><span class="text-success small"><i class="fas fa-check-circle"></i> Logged</span></td>
-                  `;
-                  tbody.appendChild(tr);
-                });
-              }
+            const res = await API.getConversations();
+            const convs = (res?.conversations || []).filter(c => Number(c.user_turns || 0) > 0);
+            if (!panel || !sel) return;
+            if (convs.length === 0) {
+              panel.classList.add("d-none");
+              return;
             }
-          } catch (e) {
-            console.warn("Feedback logs fetch warning:", e);
+            panel.classList.remove("d-none");
+            sel.innerHTML = '<option value="">Select a saved conversation...</option>';
+            convs.forEach((c) => {
+              const opt = document.createElement("option");
+              opt.value = c.id;
+              opt.textContent = `${c.title || "Consultation"}${c.farm_name ? ` [${c.farm_name}]` : ""} (${c.user_turns} Q)`;
+              sel.appendChild(opt);
+            });
+            sel.addEventListener("change", () => {
+              if (btn) btn.disabled = !sel.value;
+            });
+          } catch (_) {}
+        }
+
+        document.getElementById("quickGenReportBtn")?.addEventListener("click", async () => {
+          const sel = document.getElementById("savedConvSelector");
+          const btn = document.getElementById("quickGenReportBtn");
+          if (!sel || !sel.value) return;
+          btn.disabled = true;
+          btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Generating...';
+          try {
+            const res = await API.generateReport(parseInt(sel.value, 10), false);
+            if (res && res.success) {
+              showStatus(`<i class="fas fa-check-circle me-1"></i> Report <strong>${escapeHtml(res.report_id)}</strong> generated from your conversation.`, "success");
+              await loadReportsPage();
+            } else {
+              showStatus(`<i class="fas fa-exclamation-triangle me-1"></i> ${escapeHtml(res?.error || "Could not generate report.")}`, "danger");
+            }
+          } finally {
+            btn.disabled = !sel.value;
+            btn.innerHTML = '<i class="fas fa-file-medical me-1"></i> Generate Farm Report';
+          }
+        });
+
+        async function loadReportsPage() {
+          const historyPanel = document.getElementById("reportsHistoryPanel");
+          const emptyState = document.getElementById("reportsEmptyState");
+          const tbody = document.getElementById("reportsTableBody");
+          try {
+            const res = await API.getReportsHistory();
+            const ov = res?.overview || {};
+            const list = res?.reports || [];
+
+            document.getElementById("ovTotalReports").textContent = ov.total_reports ?? list.length;
+            document.getElementById("ovMonthReports").textContent = ov.this_month_reports ?? 0;
+            document.getElementById("ovLatestDate").textContent = ov.latest_generated_at ? new Date(ov.latest_generated_at).toLocaleDateString() : "None yet";
+            document.getElementById("ovFarmLinked").textContent = ov.farm_linked_reports ?? 0;
+            document.getElementById("ovFarmsCoveredSub").textContent = `Across ${ov.farms_with_reports ?? 0} farm(s)`;
+            document.getElementById("historyCountBadge").textContent = `${list.length} Report${list.length === 1 ? "" : "s"}`;
+
+            if (list.length === 0) {
+              historyPanel.classList.add("d-none");
+              emptyState.classList.remove("d-none");
+              return;
+            }
+
+            emptyState.classList.add("d-none");
+            historyPanel.classList.remove("d-none");
+
+            tbody.innerHTML = list.map((r, idx) => {
+              const statusLabel = r.report_status === "insufficient_context" ? "Insufficient Context" : "Generated";
+              const statusBadge = r.report_status === "insufficient_context" ? "bg-warning-subtle text-dark border" : "bg-success-subtle text-success border";
+              const convId = r.conversation_id;
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(r.report_id)}</strong></td>
+                  <td>
+                    <div class="fw-semibold text-dark">${escapeHtml(r.report_title || "Farm Conversation Report")}</div>
+                    <div class="text-muted" style="font-size:0.75rem;">${escapeHtml(r.summary_text || "")}</div>
+                  </td>
+                  <td>${escapeHtml(r.farm_name || (r.farm_id ? `Farm #${r.farm_id}` : "General"))}</td>
+                  <td>${fmtDate(r.generated_at)}</td>
+                  <td><span class="badge ${statusBadge}">${statusLabel}</span></td>
+                  <td>
+                    <div class="d-flex flex-wrap gap-1">
+                      <button class="btn btn-xs btn-outline-dark py-1 px-2 view-rpt-btn" data-idx="${idx}" title="View Report">
+                        <i class="fas fa-eye"></i> View
+                      </button>
+                      <a class="btn btn-xs btn-outline-danger py-1 px-2" href="${apiUrl(`/api/reports/${r.id}/download/pdf`)}" title="Download PDF">
+                        <i class="fas fa-file-pdf"></i> PDF
+                      </a>
+                      <a class="btn btn-xs btn-outline-primary py-1 px-2" href="${apiUrl(`/api/reports/${r.id}/download/docx`)}" title="Download DOCX">
+                        <i class="fas fa-file-word"></i> DOCX
+                      </a>
+                      ${convId ? `<button class="btn btn-xs btn-outline-success py-1 px-2 view-conv-btn" data-rpt-id="${r.id}" data-conv-id="${convId}" title="View Original Conversation"><i class="fas fa-comments"></i> Chat</button>` : ""}
+                      <button class="btn btn-xs btn-outline-secondary py-1 px-2 del-rpt-btn" data-rpt-id="${r.id}" data-rpt-code="${escapeHtml(r.report_id)}" title="Delete Report">
+                        <i class="fas fa-trash-alt text-danger"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join("");
+
+            tbody.querySelectorAll(".view-rpt-btn").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const idx = parseInt(btn.getAttribute("data-idx"), 10);
+                const rpt = list[idx];
+                if (!rpt) return;
+                document.getElementById("reportViewerModalTitle").textContent = `${rpt.report_id} — ${rpt.report_title}`;
+                document.getElementById("reportViewerModalSub").textContent = `Farm: ${rpt.farm_name || "General"} • Generated: ${fmtDate(rpt.generated_at)}`;
+                document.getElementById("reportViewerModalBody").innerHTML = renderReportModalHtml(rpt);
+                document.getElementById("modalDownloadPdfLink").href = apiUrl(`/api/reports/${rpt.id}/download/pdf`);
+                document.getElementById("modalDownloadDocxLink").href = apiUrl(`/api/reports/${rpt.id}/download/docx`);
+                const convLink = document.getElementById("modalOpenConversationLink");
+                if (rpt.conversation_id) {
+                  convLink.href = `assistant.html?conversation_id=${rpt.conversation_id}`;
+                  convLink.classList.remove("d-none");
+                } else {
+                  convLink.classList.add("d-none");
+                }
+                reportModal?.show();
+              });
+            });
+
+            tbody.querySelectorAll(".view-conv-btn").forEach((btn) => {
+              btn.addEventListener("click", async () => {
+                const rptId = btn.getAttribute("data-rpt-id");
+                const convId = btn.getAttribute("data-conv-id");
+                const resConv = await API.getReportConversation(rptId);
+                if (!resConv || !resConv.success) {
+                  showStatus(escapeHtml(resConv?.error || "Unable to load linked conversation."), "danger");
+                  return;
+                }
+                const msgs = resConv.messages || [];
+                document.getElementById("origConvModalBody").innerHTML = msgs.map((m) => `
+                  <div class="p-3 rounded mb-2 ${m.role === "user" ? "bg-success-subtle border border-success-subtle" : "bg-light border"}">
+                    <div class="small fw-bold mb-1">${m.role === "user" ? '<i class="fas fa-user text-success me-1"></i> Farmer' : '<i class="fas fa-robot text-primary me-1"></i> AgriTwin-RAG Assistant'} <span class="text-muted fw-normal ms-2">${fmtDate(m.created_at)}</span></div>
+                    <div class="small text-dark">${escapeHtml(m.content).replace(/\n/g, "<br>")}</div>
+                  </div>
+                `).join("") || '<div class="text-muted small">No messages found.</div>';
+                document.getElementById("continueInAssistantBtn").href = `assistant.html?conversation_id=${convId}`;
+                convModal?.show();
+              });
+            });
+
+            tbody.querySelectorAll(".del-rpt-btn").forEach((btn) => {
+              btn.addEventListener("click", async () => {
+                const rptId = parseInt(btn.getAttribute("data-rpt-id"), 10);
+                const rptCode = btn.getAttribute("data-rpt-code");
+                if (!window.confirm(`Delete report ${rptCode}? Your original RAG Assistant conversation will remain preserved.`)) return;
+                const delRes = await API.deleteReport(rptId);
+                if (delRes && delRes.success) {
+                  showStatus(`<i class="fas fa-check-circle me-1"></i> ${escapeHtml(delRes.message || "Report deleted.")}`, "info");
+                  await loadReportsPage();
+                } else {
+                  showStatus(`<i class="fas fa-exclamation-triangle me-1"></i> ${escapeHtml(delRes?.error || "Failed to delete report.")}`, "danger");
+                }
+              });
+            });
+          } catch (err) {
+            console.error("Reports load error:", err);
+            showStatus("Error loading your saved reports.", "danger");
           }
         }
 
-        loadFeedbackLogs();
-
-        const refreshBtn = document.getElementById("refreshReportBtn");
-        if (refreshBtn) {
-          refreshBtn.addEventListener("click", async () => {
-            refreshBtn.innerHTML = '<i class="fas fa-sync-alt fa-spin me-1"></i> Refreshing...';
-            if (window.FarmState) {
-              await FarmState.syncWithAPIs();
-            }
-            await loadFeedbackLogs();
-            setTimeout(() => {
-              refreshBtn.innerHTML = '<i class="fas fa-sync-alt me-1"></i> Refresh Live Data';
-            }, 600);
-          });
-        }
+        await loadQuickConversations();
+        await loadReportsPage();
       });
     </script>
   </body>

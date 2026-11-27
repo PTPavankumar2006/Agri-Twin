@@ -109,12 +109,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -133,12 +127,6 @@
               <a href="evaluation.html" class="nav-item">
                 <i class="fas fa-chart-line nav-icon"></i>
                 <span class="nav-label">Model Evaluation</span>
-              </a>
-            </li>
-            <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
               </a>
             </li>
             <li>
@@ -184,11 +172,11 @@
               <i class="fas fa-bars"></i>
             </button>
             <div class="page-title-wrap">
-              <h1 class="page-title">Platform Settings</h1>
+              <h1 class="page-title">Settings &amp; Provenance</h1>
               <nav class="breadcrumb-trail">
                 <span>Overview</span>
                 <i class="fas fa-chevron-right breadcrumb-sep"></i>
-                <span class="breadcrumb-active">Settings</span>
+                <span class="breadcrumb-active">Account &amp; Integrations</span>
               </nav>
             </div>
           </div>
@@ -196,24 +184,20 @@
           <div class="topbar-right">
             <a href="location.html" class="location-pill" id="farmLocation">
               <i class="fas fa-map-marker-alt text-success"></i>
-              <span id="topbarLocationText">Set Farm Location</span>
+              <span id="topbarLocationText">Location: Optional</span>
             </a>
-            <button class="topbar-icon-btn" title="Notifications">
-              <i class="far fa-bell"></i>
-              <span class="notification-dot"></span>
-            </button>
             <div class="topbar-user-dropdown-wrap" id="userMenuWrapper">
               <button
                 class="topbar-user-btn"
                 id="userMenuBtn"
                 type="button"
                 aria-expanded="false"
-                aria-label="Farmer profile menu"
+                aria-label="User account menu"
               >
                 <div class="user-avatar-sm" id="topbarAvatar">F</div>
                 <div class="user-details d-none d-md-block text-start">
                   <div class="user-fullname" id="topbarName">Farmer</div>
-                  <div class="user-role" id="topbarRole">AgriTwin Live</div>
+                  <div class="user-role" id="topbarRole">Authenticated Account</div>
                 </div>
                 <i class="fas fa-chevron-down dropdown-caret"></i>
               </button>
@@ -222,22 +206,30 @@
                   <div class="user-avatar-sm" id="dropdownAvatar">F</div>
                   <div class="dropdown-user-info">
                     <div class="dropdown-name" id="dropdownName">Farmer</div>
-                    <div class="dropdown-sub" id="dropdownSub">Authenticated Farmer</div>
+                    <div class="dropdown-sub" id="dropdownSub">Authenticated Account</div>
                   </div>
                 </div>
                 <div class="dropdown-divider"></div>
-                <a href="settings.html" class="dropdown-item">
-                  <i class="fas fa-user-cog"></i>
-                  <span>My Account & Settings</span>
+                <a href="settings.html#my-account" class="dropdown-item">
+                  <i class="fas fa-id-card"></i>
+                  <span>My Account</span>
                 </a>
-                <a href="location.html" class="dropdown-item">
-                  <i class="fas fa-map-marker-alt"></i>
-                  <span>Farm Coordinates</span>
+                <a href="settings.html#edit-profile" class="dropdown-item">
+                  <i class="fas fa-user-edit"></i>
+                  <span>Account Settings</span>
+                </a>
+                <a href="settings.html#system-integrations" class="dropdown-item">
+                  <i class="fas fa-plug"></i>
+                  <span>Settings &amp; Provenance</span>
+                </a>
+                <a href="settings.html#change-password" class="dropdown-item">
+                  <i class="fas fa-key"></i>
+                  <span>Change Password</span>
                 </a>
                 <div class="dropdown-divider"></div>
                 <button type="button" class="dropdown-item text-danger btn-logout" id="topbarLogoutBtn">
                   <i class="fas fa-sign-out-alt"></i>
-                  <span>Sign Out / Logout</span>
+                  <span>Logout</span>
                 </button>
               </div>
             </div>
@@ -247,77 +239,151 @@
         <main class="app-content">
           <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
             <div>
-              <h2 class="fw-bold text-dark mb-1">FARM PROFILE & TELEMETRY SETTINGS</h2>
-              <p class="text-muted mb-0">Manage digital twin parameters, crop varieties, and sensor alert thresholds.</p>
+              <h2 class="fw-bold text-dark mb-1">MY ACCOUNT &amp; SYSTEM PROVENANCE</h2>
+              <p class="text-muted mb-0">Manage your personal authentication details separately from system integration diagnostics.</p>
             </div>
-            <button class="btn btn-success fw-bold" onclick="alert('Settings saved successfully!');">
-              <i class="fas fa-save me-1"></i> Save Changes
-            </button>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-outline-danger fw-semibold btn-logout">
+                <i class="fas fa-sign-out-alt me-1"></i> Logout
+              </button>
+            </div>
           </div>
 
-          <div class="row g-4">
-            <div class="col-lg-6">
-              <div class="app-panel">
-                <div class="panel-header-row">
-                  <div class="panel-title">
-                    <i class="fas fa-user-circle text-success"></i> Farmer & Plot Identity
+          <div id="settingsAlert" class="alert d-none mb-4"></div>
+
+          <!-- SECTION 1: MY ACCOUNT (STRICTLY AUTHENTICATED USER DETAILS) -->
+          <section id="my-account" class="mb-4">
+            <div class="row g-4">
+              <!-- Account Details Summary & Edit Form -->
+              <div class="col-lg-6">
+                <div class="app-panel h-100 mb-0">
+                  <div class="panel-header-row">
+                    <div class="panel-title">
+                      <i class="fas fa-user-shield text-success"></i> My Account Details
+                    </div>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle" id="acctStatusBadge">Active</span>
+                  </div>
+
+                  <div class="row g-3 small mb-4 pb-3 border-bottom">
+                    <div class="col-sm-6">
+                      <div class="text-muted text-uppercase fw-bold" style="font-size: 0.72rem;">Full Name</div>
+                      <div class="fw-bold text-dark" id="acctName">Loading...</div>
+                    </div>
+                    <div class="col-sm-6">
+                      <div class="text-muted text-uppercase fw-bold" style="font-size: 0.72rem;">Registered Email</div>
+                      <div class="fw-semibold text-dark text-break" id="acctEmail">--</div>
+                    </div>
+                    <div class="col-sm-6">
+                      <div class="text-muted text-uppercase fw-bold" style="font-size: 0.72rem;">Registered Phone</div>
+                      <div class="fw-semibold text-dark" id="acctPhone">--</div>
+                    </div>
+                    <div class="col-sm-6">
+                      <div class="text-muted text-uppercase fw-bold" style="font-size: 0.72rem;">Account Status</div>
+                      <div class="fw-semibold text-success" id="acctStatusText">Active</div>
+                    </div>
+                    <div class="col-sm-6">
+                      <div class="text-muted text-uppercase fw-bold" style="font-size: 0.72rem;">Account Created</div>
+                      <div class="fw-semibold text-dark" id="acctCreatedAt">--</div>
+                    </div>
+                    <div class="col-sm-6">
+                      <div class="text-muted text-uppercase fw-bold" style="font-size: 0.72rem;">Last Login</div>
+                      <div class="fw-semibold text-dark" id="acctLastLoginAt">--</div>
+                    </div>
+                  </div>
+
+                  <div id="edit-profile">
+                    <h6 class="fw-bold text-dark mb-3">
+                      <i class="fas fa-user-edit text-success me-1"></i> Edit Personal Details
+                    </h6>
+                    <form id="editAccountForm" class="d-flex flex-column gap-3">
+                      <div>
+                        <label class="form-label small fw-bold text-dark" for="editNameInput">Full Name *</label>
+                        <input type="text" class="form-control" id="editNameInput" required minlength="2" placeholder="Enter your full name" />
+                      </div>
+                      <div>
+                        <label class="form-label small fw-bold text-dark" for="editEmailInput">Email Address</label>
+                        <input type="email" class="form-control" id="editEmailInput" placeholder="name@example.com" />
+                      </div>
+                      <div>
+                        <label class="form-label small fw-bold text-dark" for="editMobileInput">Phone Number</label>
+                        <input type="tel" class="form-control" id="editMobileInput" placeholder="10 to 15 digit phone number" />
+                      </div>
+                      <div class="text-end">
+                        <button type="submit" class="btn btn-success fw-semibold px-4" id="saveProfileBtn">
+                          <i class="fas fa-save me-1"></i> Save Personal Details
+                        </button>
+                      </div>
+                    </form>
                   </div>
                 </div>
+              </div>
 
-                <form id="settingsForm">
-                  <div class="mb-3">
-                    <label class="form-label fw-bold text-dark small">Farmer Name</label>
-                    <input type="text" class="form-control" id="settingFarmerName" value="Farmer">
+              <!-- Security & Login Activity -->
+              <div class="col-lg-6 d-flex flex-column gap-4">
+                <div class="app-panel mb-0" id="change-password">
+                  <div class="panel-header-row">
+                    <div class="panel-title">
+                      <i class="fas fa-key text-success"></i> Change Password
+                    </div>
+                    <span class="text-muted small">Werkzeug password hash</span>
                   </div>
+                  <form id="changePasswordForm" class="d-flex flex-column gap-3">
+                    <div>
+                      <label class="form-label small fw-bold text-dark" for="currentPasswordInput">Current Password *</label>
+                      <input type="password" class="form-control" id="currentPasswordInput" required autocomplete="current-password" />
+                    </div>
+                    <div class="row g-2">
+                      <div class="col-sm-6">
+                        <label class="form-label small fw-bold text-dark" for="newPasswordInput">New Password *</label>
+                        <input type="password" class="form-control" id="newPasswordInput" required minlength="6" autocomplete="new-password" />
+                      </div>
+                      <div class="col-sm-6">
+                        <label class="form-label small fw-bold text-dark" for="confirmPasswordInput">Confirm Password *</label>
+                        <input type="password" class="form-control" id="confirmPasswordInput" required minlength="6" autocomplete="new-password" />
+                      </div>
+                    </div>
+                    <div class="text-end">
+                      <button type="submit" class="btn btn-outline-success fw-semibold px-4" id="changePasswordBtn">
+                        <i class="fas fa-lock me-1"></i> Update Password
+                      </button>
+                    </div>
+                  </form>
+                </div>
 
-                  <div class="mb-3">
-                    <label class="form-label fw-bold text-dark small">Crop Cultivar</label>
-                    <input type="text" class="form-control" id="settingCropName" value="Rice">
+                <div class="app-panel mb-0">
+                  <div class="panel-header-row">
+                    <div class="panel-title">
+                      <i class="fas fa-sign-in-alt text-primary"></i> Recent Login Activity
+                    </div>
+                    <span class="text-muted small">Recorded authentications</span>
                   </div>
+                  <div id="accountLoginActivityList" class="small text-muted">
+                    Loading login history...
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
 
-                  <div class="mb-3">
-                    <label class="form-label fw-bold text-dark small">Crop Variety</label>
-                    <input type="text" class="form-control" id="settingCropVariety" value="BPT 5204">
-                  </div>
-
-                  <div class="mb-3">
-                    <label class="form-label fw-bold text-dark small">Land Holding Area</label>
-                    <input type="text" class="form-control" id="settingFarmArea" value="5.0 Acres (2.02 Hectares)">
-                  </div>
-                </form>
+          <!-- SECTION 2: SYSTEM PROVENANCE AND INTEGRATIONS -->
+          <section id="system-integrations" class="app-panel mb-0">
+            <div class="panel-header-row">
+              <div class="panel-title">
+                <i class="fas fa-plug text-success"></i> System Provenance &amp; Integrations
+              </div>
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="badge bg-light text-dark border" id="settingsAppVersion">v2.0.0</span>
+                <span class="badge bg-light text-dark border" id="settingsSysChecked">Checking...</span>
+                <button class="btn btn-sm btn-success fw-semibold" id="runHealthCheckBtn" type="button">
+                  <i class="fas fa-heartbeat me-1"></i> Verify Live Connectivity
+                </button>
               </div>
             </div>
 
-            <div class="col-lg-6">
-              <div class="app-panel">
-                <div class="panel-header-row">
-                  <div class="panel-title">
-                    <i class="fas fa-bell text-warning"></i> Automated Telemetry Alert Thresholds
-                  </div>
-                </div>
-
-                <div class="mb-3">
-                  <label class="form-label fw-bold text-dark small">Soil Moisture Minimum Alert (%)</label>
-                  <input type="number" class="form-control" id="settingMoistAlert" value="30">
-                  <div class="text-muted small mt-1">Triggers high water stress recommendation when below 30%</div>
-                </div>
-
-                <div class="mb-3">
-                  <label class="form-label fw-bold text-dark small">Ambient Heat Warning (°C)</label>
-                  <input type="number" class="form-control" id="settingTempAlert" value="35">
-                  <div class="text-muted small mt-1">Alerts farmer when canopy temperature exceeds heat threshold</div>
-                </div>
-
-                <div class="mb-3">
-                  <label class="form-label fw-bold text-dark small">RAG LLM Engine</label>
-                  <select class="form-select" id="settingLlmEngine">
-                    <option selected>Groq LLaMA-3.3-70b-versatile (Recommended)</option>
-                    <option>DeepSeek R1 Distill</option>
-                  </select>
-                </div>
-              </div>
+            <div class="health-grid-3" id="settingsIntegrationsList">
+              <div class="text-muted small py-2">Querying backend subsystem health...</div>
             </div>
-          </div>
+          </section>
         </main>
       </div>
     </div>
@@ -329,6 +395,144 @@
     <script src="js/api.js"></script>
     <script src="js/app.js"></script>
     <script>
+      function showSettingsAlert(msg, isError = false) {
+        const el = document.getElementById("settingsAlert");
+        if (!el) return;
+        el.className = `alert ${isError ? "alert-danger" : "alert-success"} py-2 px-3 mb-4`;
+        el.textContent = msg;
+        el.classList.remove("d-none");
+      }
+
+      function fmtAcctDate(isoStr) {
+        if (!isoStr) return "Not recorded";
+        const d = new Date(isoStr);
+        if (Number.isNaN(d.getTime())) return String(isoStr);
+        return d.toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      }
+
+      function esc(str) {
+        const div = document.createElement("div");
+        div.textContent = str == null ? "" : String(str);
+        return div.innerHTML;
+      }
+
+      function renderAccountDetails(user, loginActivity) {
+        if (user) {
+          const statusVal = (user.account_status || "Active");
+          const statusLabel = statusVal.charAt(0).toUpperCase() + statusVal.slice(1);
+          document.getElementById("acctName").textContent = user.name || "Not provided";
+          document.getElementById("acctEmail").textContent = user.email || "Not provided";
+          document.getElementById("acctPhone").textContent = user.mobile ? `+91 ${user.mobile}` : "Not provided";
+          document.getElementById("acctStatusText").textContent = statusLabel;
+          document.getElementById("acctStatusBadge").textContent = statusLabel;
+          document.getElementById("acctCreatedAt").textContent = fmtAcctDate(user.created_at);
+          document.getElementById("acctLastLoginAt").textContent = fmtAcctDate(user.last_login_at);
+
+          document.getElementById("editNameInput").value = user.name || "";
+          document.getElementById("editEmailInput").value = user.email || "";
+          document.getElementById("editMobileInput").value = user.mobile || "";
+        }
+
+        const actEl = document.getElementById("accountLoginActivityList");
+        if (actEl) {
+          const rows = Array.isArray(loginActivity) ? loginActivity : [];
+          if (rows.length === 0) {
+            actEl.innerHTML = `<div class="p-2 bg-light rounded border text-muted">Current session active (no prior logins recorded).</div>`;
+          } else {
+            actEl.innerHTML = rows.slice(0, 5).map(r => `
+              <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                <div class="text-truncate me-2">
+                  <div class="fw-semibold text-dark">${esc(r.identifier || "Authenticated Login")}</div>
+                  <div class="text-muted" style="font-size: 0.75rem;">IP: ${esc(r.ip_address || "127.0.0.1")}</div>
+                </div>
+                <div class="text-end flex-shrink-0">
+                  <span class="badge bg-success-subtle text-success border border-success-subtle">${esc(r.status || "success")}</span>
+                  <div class="text-muted mt-1" style="font-size: 0.72rem;">${fmtAcctDate(r.logged_in_at)}</div>
+                </div>
+              </div>
+            `).join("");
+          }
+        }
+      }
+
+      async function loadIntegrations(runLiveProbe = false) {
+        const listEl = document.getElementById("settingsIntegrationsList");
+        const checkedEl = document.getElementById("settingsSysChecked");
+        if (runLiveProbe && checkedEl) checkedEl.textContent = "Probing live services...";
+
+        const sysRes = await API.getSystemStatus(runLiveProbe);
+        if (sysRes && sysRes.app_version) {
+          const verEl = document.getElementById("settingsAppVersion");
+          if (verEl) verEl.textContent = `v${sysRes.app_version}`;
+        }
+
+        if (sysRes && sysRes.success && sysRes.integrations) {
+          if (checkedEl && sysRes.checked_at) {
+            checkedEl.textContent = `Checked: ${fmtAcctDate(sysRes.checked_at)}`;
+          }
+          const labels = [
+            { key: "openweather", title: "OpenWeather API", icon: "fa-cloud-sun" },
+            { key: "soilgrids", title: "ISRIC SoilGrids", icon: "fa-seedling" },
+            { key: "sentinel2", title: "Sentinel-2 Service", icon: "fa-satellite" },
+            { key: "groq_llm", title: "RAG / LLM Service", icon: "fa-robot" },
+            { key: "disease_model", title: "Crop Disease ML Model", icon: "fa-virus" },
+            { key: "database", title: "SQLite Database", icon: "fa-database" },
+          ];
+          listEl.innerHTML = labels.map(({ key, title, icon }) => {
+            const info = sysRes.integrations[key] || {};
+            const ok = Boolean(info.available === true);
+            const badgeCls = ok
+              ? "bg-success-subtle text-success border-success-subtle"
+              : "bg-danger-subtle text-danger border-danger-subtle";
+            const statusText = ok ? "Operational" : "Disconnected";
+            const errHtml = !ok && info.error ? `<div class="text-danger mt-1" style="font-size: 0.74rem;">${esc(info.error)}</div>` : "";
+            return `
+              <div class="health-card">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                  <div class="fw-semibold text-dark small text-truncate">
+                    <i class="fas ${icon} text-success me-1"></i>${title}
+                  </div>
+                  <span class="badge ${badgeCls} border small">${statusText}</span>
+                </div>
+                <div class="text-muted" style="font-size: 0.76rem;">Source: ${esc(info.source || title)}</div>
+                <div class="text-muted" style="font-size: 0.72rem;">Last checked: ${fmtAcctDate(info.checked_at || sysRes.checked_at)}</div>
+                ${errHtml}
+              </div>
+            `;
+          }).join("");
+          if (runLiveProbe) {
+            showSettingsAlert("Live system integration checks completed.", false);
+          }
+        } else {
+          listEl.innerHTML = `<div class="text-danger small">Unable to retrieve integration status.</div>`;
+        }
+      }
+
+      async function loadSettingsPage() {
+        try {
+          const [acctRes] = await Promise.all([
+            API.getAccountActivity(),
+            loadIntegrations(false),
+          ]);
+          if (acctRes && acctRes.success && acctRes.user) {
+            renderAccountDetails(acctRes.user, acctRes.login_activity || []);
+          } else {
+            const uRes = await fetch(`${window.location.origin}/api/auth/user`, { credentials: "include" }).then(r => r.json()).catch(() => null);
+            if (uRes && (uRes.user || uRes.farmer)) {
+              renderAccountDetails(uRes.user || uRes.farmer, []);
+            }
+          }
+        } catch (err) {
+          console.error("Settings load error:", err);
+        }
+      }
+
       document.addEventListener("DOMContentLoaded", () => {
         const mobileMenuBtn = document.getElementById("mobileMenuBtn");
         const appSidebar = document.getElementById("appSidebar");
@@ -338,32 +542,83 @@
           });
         }
 
-        const farmerNameInput = document.getElementById("settingFarmerName");
-        const cropNameInput = document.getElementById("settingCropName");
-        const cropVarietyInput = document.getElementById("settingCropVariety");
+        loadSettingsPage();
 
-        if (window.FarmState) {
-          const state = FarmState.getState();
-          if (state.crop?.name && cropNameInput) cropNameInput.value = state.crop.name;
-          if (state.crop?.variety && cropVarietyInput) cropVarietyInput.value = state.crop.variety;
+        const editForm = document.getElementById("editAccountForm");
+        if (editForm) {
+          editForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById("saveProfileBtn");
+            const payload = {
+              name: document.getElementById("editNameInput").value.trim(),
+              email: document.getElementById("editEmailInput").value.trim(),
+              mobile: document.getElementById("editMobileInput").value.trim(),
+            };
+            if (!payload.name || payload.name.length < 2) {
+              showSettingsAlert("Please enter your full name (at least 2 characters).", true);
+              return;
+            }
+            if (payload.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) {
+              showSettingsAlert("Please provide a valid email address.", true);
+              return;
+            }
+            if (payload.mobile && !/^[0-9+\-\s()]{10,18}$/.test(payload.mobile)) {
+              showSettingsAlert("Please provide a valid phone number (at least 10 digits).", true);
+              return;
+            }
+            btn.disabled = true;
+            const res = await API.updateAccountProfile(payload);
+            btn.disabled = false;
+            if (res && res.success) {
+              const actRes = await API.getAccountActivity();
+              renderAccountDetails(res.user || res.farmer, actRes.login_activity || []);
+              if (typeof AgriAuth !== "undefined" && AgriAuth.checkAuth) {
+                await AgriAuth.checkAuth(false);
+              }
+              showSettingsAlert("Personal details updated successfully.", false);
+            } else {
+              showSettingsAlert(res?.error || "Failed to update personal details.", true);
+            }
+          });
         }
 
-        const savedName = localStorage.getItem("farmerName");
-        if (savedName && farmerNameInput) farmerNameInput.value = savedName;
-
-        const saveBtn = document.getElementById("saveSettingsBtn") || document.querySelector(".btn-success");
-        if (saveBtn) {
-          saveBtn.addEventListener("click", () => {
-            const name = farmerNameInput ? farmerNameInput.value.trim() : "Farmer";
-            const crop = cropNameInput ? cropNameInput.value.trim() : "Rice";
-            const variety = cropVarietyInput ? cropVarietyInput.value.trim() : "BPT 5204";
-
-            localStorage.setItem("farmerName", name);
-            if (window.FarmState) {
-              FarmState.updateCrop({ name: crop, variety: variety });
+        const pwForm = document.getElementById("changePasswordForm");
+        if (pwForm) {
+          pwForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const current_password = document.getElementById("currentPasswordInput").value;
+            const new_password = document.getElementById("newPasswordInput").value;
+            const confirm_password = document.getElementById("confirmPasswordInput").value;
+            if (new_password.length < 6) {
+              showSettingsAlert("New password must be at least 6 characters long.", true);
+              return;
             }
+            if (new_password !== confirm_password) {
+              showSettingsAlert("New password and confirmation do not match.", true);
+              return;
+            }
+            const btn = document.getElementById("changePasswordBtn");
+            btn.disabled = true;
+            const res = await API.changeAccountPassword({ current_password, new_password, confirm_password });
+            btn.disabled = false;
+            if (res && res.success) {
+              pwForm.reset();
+              showSettingsAlert("Password changed securely.", false);
+            } else {
+              showSettingsAlert(res?.error || "Failed to change password.", true);
+            }
+          });
+        }
 
-            alert("Settings updated successfully! Synchronized with FarmState.");
+        const healthBtn = document.getElementById("runHealthCheckBtn");
+        if (healthBtn) {
+          healthBtn.addEventListener("click", async () => {
+            healthBtn.disabled = true;
+            const orig = healthBtn.innerHTML;
+            healthBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Verifying...';
+            await loadIntegrations(true);
+            healthBtn.disabled = false;
+            healthBtn.innerHTML = orig;
           });
         }
       });

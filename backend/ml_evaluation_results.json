@@ -1,0 +1,307 @@
+{
+  "accuracy": 0.0904,
+  "top1_accuracy": 0.0904,
+  "top2_accuracy": 0.3032,
+  "macro_precision": 0.1382,
+  "macro_recall": 0.1167,
+  "macro_f1": 0.0917,
+  "weighted_f1": 0.1029,
+  "roc_auc_ovr": 0.481,
+  "ece": 0.1597,
+  "confusion_matrix": [
+    [
+      21,
+      5,
+      2,
+      59,
+      3
+    ],
+    [
+      14,
+      3,
+      1,
+      49,
+      23
+    ],
+    [
+      20,
+      5,
+      4,
+      47,
+      14
+    ],
+    [
+      1,
+      3,
+      4,
+      4,
+      4
+    ],
+    [
+      7,
+      0,
+      26,
+      55,
+      2
+    ]
+  ],
+  "classes": [
+    "Bacterial Leaf Blight",
+    "Brown Spot",
+    "Leaf Blast",
+    "Sheath Blight",
+    "Healthy"
+  ],
+  "per_class": {
+    "Bacterial Leaf Blight": {
+      "precision": 0.3333,
+      "recall": 0.2333,
+      "f1_score": 0.2745,
+      "support": 90
+    },
+    "Brown Spot": {
+      "precision": 0.1875,
+      "recall": 0.0333,
+      "f1_score": 0.0566,
+      "support": 90
+    },
+    "Leaf Blast": {
+      "precision": 0.1081,
+      "recall": 0.0444,
+      "f1_score": 0.063,
+      "support": 90
+    },
+    "Sheath Blight": {
+      "precision": 0.0187,
+      "recall": 0.25,
+      "f1_score": 0.0348,
+      "support": 16
+    },
+    "Healthy": {
+      "precision": 0.0435,
+      "recall": 0.0222,
+      "f1_score": 0.0294,
+      "support": 90
+    }
+  },
+  "total_samples": 376,
+  "dataset_path": "C:\\Users\\ptpav\\AgriTwin-RAG\\backend\\dataset\\test",
+  "evaluated_at": "2026-11-27T04:21:03Z",
+  "sample_predictions": [
+    {
+      "image": "bacterial_leaf_blight_0233742a41.jpg",
+      "actual": "Bacterial Leaf Blight",
+      "predicted": "Sheath Blight",
+      "confidence": 0.2663,
+      "correct": false,
+      "top_3": [
+        {
+          "class": "Sheath Blight",
+          "confidence": 0.2663
+        },
+        {
+          "class": "Bacterial Leaf Blight",
+          "confidence": 0.2216
+        },
+        {
+          "class": "Healthy",
+          "confidence": 0.1827
+        }
+      ]
+    },
+    {
+      "image": "bacterial_leaf_blight_09007a0698.jpg",
+      "actual": "Bacterial Leaf Blight",
+      "predicted": "Bacterial Leaf Blight",
+      "confidence": 0.2311,
+      "correct": true,
+      "top_3": [
+        {
+          "class": "Bacterial Leaf Blight",
+          "confidence": 0.2311
+        },
+        {
+          "class": "Leaf Blast",
+          "confidence": 0.2147
+        },
+        {
+          "class": "Healthy",
+          "confidence": 0.1987
+        }
+      ]
+    },
+    {
+      "image": "brown_spot_0113832dc9.jpg",
+      "actual": "Brown Spot",
+      "predicted": "Sheath Blight",
+      "confidence": 0.2468,
+      "correct": false,
+      "top_3": [
+        {
+          "class": "Sheath Blight",
+          "confidence": 0.2468
+        },
+        {
+          "class": "Bacterial Leaf Blight",
+          "confidence": 0.2228
+        },
+        {
+          "class": "Leaf Blast",
+          "confidence": 0.1849
+        }
+      ]
+    },
+    {
+      "image": "brown_spot_08f871d955.jpg",
+      "actual": "Brown Spot",
+      "predicted": "Sheath Blight",
+      "confidence": 0.253,
+      "correct": false,
+      "top_3": [
+        {
+          "class": "Sheath Blight",
+          "confidence": 0.253
+        },
+        {
+          "class": "Bacterial Leaf Blight",
+          "confidence": 0.206
+        },
+        {
+          "class": "Brown Spot",
+          "confidence": 0.2053
+        }
+      ]
+    },
+    {
+      "image": "leaf_blast_0acf420ea8.jpg",
+      "actual": "Leaf Blast",
+      "predicted": "Brown Spot",
+      "confidence": 0.2219,
+      "correct": false,
+      "top_3": [
+        {
+          "class": "Brown Spot",
+          "confidence": 0.2219
+        },
+        {
+          "class": "Bacterial Leaf Blight",
+          "confidence": 0.2188
+        },
+        {
+          "class": "Healthy",
+          "confidence": 0.1985
+        }
+      ]
+    },
+    {
+      "image": "leaf_blast_0b8d4c92a0.jpg",
+      "actual": "Leaf Blast",
+      "predicted": "Sheath Blight",
+      "confidence": 0.2292,
+      "correct": false,
+      "top_3": [
+        {
+          "class": "Sheath Blight",
+          "confidence": 0.2292
+        },
+        {
+          "class": "Bacterial Leaf Blight",
+          "confidence": 0.2012
+        },
+        {
+          "class": "Healthy",
+          "confidence": 0.1966
+        }
+      ]
+    },
+    {
+      "image": "sheath_blight_0dcddf4ad8.jpg",
+      "actual": "Sheath Blight",
+      "predicted": "Brown Spot",
+      "confidence": 0.226,
+      "correct": false,
+      "top_3": [
+        {
+          "class": "Brown Spot",
+          "confidence": 0.226
+        },
+        {
+          "class": "Healthy",
+          "confidence": 0.2131
+        },
+        {
+          "class": "Leaf Blast",
+          "confidence": 0.1969
+        }
+      ]
+    },
+    {
+      "image": "sheath_blight_0f54ddf7a6.jpg",
+      "actual": "Sheath Blight",
+      "predicted": "Leaf Blast",
+      "confidence": 0.221,
+      "correct": false,
+      "top_3": [
+        {
+          "class": "Leaf Blast",
+          "confidence": 0.221
+        },
+        {
+          "class": "Bacterial Leaf Blight",
+          "confidence": 0.2104
+        },
+        {
+          "class": "Healthy",
+          "confidence": 0.2061
+        }
+      ]
+    },
+    {
+      "image": "healthy_019afd6e8e.jpg",
+      "actual": "Healthy",
+      "predicted": "Leaf Blast",
+      "confidence": 0.2554,
+      "correct": false,
+      "top_3": [
+        {
+          "class": "Leaf Blast",
+          "confidence": 0.2554
+        },
+        {
+          "class": "Sheath Blight",
+          "confidence": 0.222
+        },
+        {
+          "class": "Bacterial Leaf Blight",
+          "confidence": 0.1978
+        }
+      ]
+    },
+    {
+      "image": "healthy_06b70ee574.jpg",
+      "actual": "Healthy",
+      "predicted": "Sheath Blight",
+      "confidence": 0.2509,
+      "correct": false,
+      "top_3": [
+        {
+          "class": "Sheath Blight",
+          "confidence": 0.2509
+        },
+        {
+          "class": "Bacterial Leaf Blight",
+          "confidence": 0.2187
+        },
+        {
+          "class": "Healthy",
+          "confidence": 0.2015
+        }
+      ]
+    }
+  ],
+  "model_name": "rice_disease_model_v1.pth",
+  "model_version": "v1",
+  "architecture": "MobileNetV2 (PyTorch)",
+  "dataset_name": "Rice Leaf Disease Test Split (backend/dataset/test)",
+  "execution_time_sec": 18.35
+}

@@ -109,12 +109,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -133,12 +127,6 @@
               <a href="evaluation.html" class="nav-item">
                 <i class="fas fa-chart-line nav-icon"></i>
                 <span class="nav-label">Model Evaluation</span>
-              </a>
-            </li>
-            <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
               </a>
             </li>
             <li>
@@ -210,10 +198,6 @@
               <i class="fas fa-map-marker-alt text-success"></i>
               <span id="topbarLocationText">Set Farm Location</span>
             </a>
-            <button class="topbar-icon-btn" title="Notifications">
-              <i class="far fa-bell"></i>
-              <span class="notification-dot"></span>
-            </button>
             <div class="topbar-user-dropdown-wrap" id="userMenuWrapper">
               <button
                 class="topbar-user-btn"
@@ -470,6 +454,9 @@
                         <p class="text-muted small mb-0" id="farmCoordinatesText">
                           <i class="fas fa-map-marker-alt me-1 text-success"></i> Coordinates: --, --
                         </p>
+                        <p class="text-muted small mb-0 mt-1" id="satFootprintMeta">
+                          Source: Sentinel-2 Level-2A • Status: Pending • Valid Samples: --
+                        </p>
                       </div>
                       <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1" id="passWindowBadge">
                         Recent Window
@@ -606,33 +593,32 @@
             </div>
           </section>
 
-          <!-- NDVI Historical Trend Section -->
+          <!-- Validated Sentinel-2 Observations Log (Real DB Passes Only) -->
           <section class="app-panel">
             <div class="panel-header-row">
               <div class="panel-title">
-                <i class="fas fa-chart-line text-success"></i> Sentinel-2 NDVI
-                Temporal Progression
+                <i class="fas fa-satellite-dish text-success"></i> Acquired Sentinel-2 Observations (Selected Farm)
               </div>
-              <span class="badge bg-light text-dark border"
-                >Time-Series Analytics</span
-              >
+              <span class="badge bg-light text-dark border" id="satObsCountBadge">0 Observations</span>
             </div>
-
-            <div
-              class="chart-viewport d-flex flex-column align-items-center justify-content-center py-5 text-center bg-light rounded border"
-            >
-              <i
-                class="fas fa-satellite text-muted mb-3"
-                style="font-size: 2.5rem; opacity: 0.6"
-              ></i>
-              <h6 class="fw-bold text-secondary mb-1">
-                Historical NDVI data not configured yet.
-              </h6>
-              <p class="text-muted small mb-0" style="max-width: 500px">
-                Single-observation real-time acquisition is currently active
-                with real Sentinel-2 Level-2A imagery. Multi-temporal historical
-                time-series analytics will be integrated in subsequent releases.
-              </p>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle small mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th>Acquisition Date</th>
+                    <th>STAC Item / Tile ID</th>
+                    <th>Median NDVI</th>
+                    <th>Red (B04) / NIR (B08)</th>
+                    <th>Cloud Cover</th>
+                    <th>Vegetation Signal</th>
+                  </tr>
+                </thead>
+                <tbody id="satObservationsTableBody">
+                  <tr>
+                    <td colspan="6" class="text-center text-muted py-3">Loading verified Sentinel-2 observations...</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </section>
         </main>
@@ -682,11 +668,14 @@
         if (satImgFallback) satImgFallback.classList.add("d-none");
 
         const farmResult = await loadFarmContext();
-        if (!farmResult.success) {
+        const loc = farmResult.data?.location || {};
+        if (!farmResult.success || farmResult.hasLocation === false || loc.latitude == null || loc.longitude == null) {
           if (alertBox) {
             alertBox.classList.remove("d-none", "alert-danger");
             alertBox.classList.add("alert-warning");
-            alertMsg.textContent = farmResult.error;
+            alertMsg.textContent = !farmResult.success
+              ? farmResult.error
+              : "Optional location not set. Select a location to fetch Sentinel-2 Level-2A satellite imagery and NDVI.";
             if (setLocBtn) setLocBtn.classList.remove("d-none");
           }
           if (satImgLoading) satImgLoading.style.display = "none";
@@ -699,7 +688,8 @@
           farmLocation.locality ||
           farmLocation.city ||
           farmLocation.place_name ||
-          "Srivilliputhur";
+          farmResult.data.farm_name ||
+          "Selected Farm";
         const topbarLoc = document.getElementById("topbarLocationText");
         if (topbarLoc) topbarLoc.textContent = farmName;
         if (setLocBtn) setLocBtn.classList.add("d-none");
@@ -829,6 +819,20 @@
           if (farmCoordsEl) {
             farmCoordsEl.innerHTML = `<i class="fas fa-map-marker-alt me-1 text-success"></i> Coordinates: ${data.latitude}°, ${data.longitude}°`;
           }
+          const satFootprintMeta = document.getElementById("satFootprintMeta");
+          if (satFootprintMeta) {
+            const bboxStr = Array.isArray(data.observation_bbox)
+              ? `Tile BBox: [${data.observation_bbox.map((v) => Number(v).toFixed(2)).join(", ")}]`
+              : "Tile BBox: Unavailable";
+            const boundaryInfo = Array.isArray(data.farm_boundary) && data.farm_boundary.length >= 3
+              ? `Farm Boundary: ${data.farm_boundary.length} vertices`
+              : "Farm Boundary: Point coordinates";
+            const retTs = data.retrieval_timestamp ? new Date(data.retrieval_timestamp).toLocaleString() : "Now";
+            satFootprintMeta.textContent = `Source: ${data.source} (${data.provider || "STAC"}) • Valid Pixels: ${data.samples_count ?? "--"} • ${boundaryInfo} • ${bboxStr} • Processed: ${retTs}`;
+          }
+
+          // Render genuine stored Sentinel-2 observations for this farm
+          await loadSatelliteObservationsTable();
 
           // 5. Spectrogram Bar & Marker
           if (spectrogramText && ndvi !== null) {
@@ -876,10 +880,46 @@
         }
       }
 
+      async function loadSatelliteObservationsTable() {
+        const tbody = document.getElementById("satObservationsTableBody");
+        const badge = document.getElementById("satObsCountBadge");
+        if (!tbody) return;
+        try {
+          const res = await API.getSatelliteObservations();
+          const obs = res?.observations || [];
+          if (badge) {
+            badge.textContent = obs.length === 1
+              ? "1 Observation (Latest Valid Pass)"
+              : `${obs.length} Observations`;
+          }
+          if (obs.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-3">No Sentinel-2 observations stored yet for this farm.</td></tr>`;
+            return;
+          }
+          tbody.innerHTML = obs
+            .map((o) => `
+              <tr>
+                <td><strong>${o.acquisition_date}</strong></td>
+                <td class="font-monospace text-muted">${o.item_id}</td>
+                <td><strong class="text-success">${Number(o.ndvi).toFixed(4)}</strong></td>
+                <td>${o.red_reflectance !== null ? Number(o.red_reflectance).toFixed(4) : "--"} / ${o.nir_reflectance !== null ? Number(o.nir_reflectance).toFixed(4) : "--"}</td>
+                <td>${o.cloud_percentage !== null ? Number(o.cloud_percentage).toFixed(1) + "%" : "--"}</td>
+                <td>${o.vegetation_condition || "--"}</td>
+              </tr>
+            `)
+            .join("");
+        } catch (e) {
+          tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-3">Unable to load satellite observations.</td></tr>`;
+        }
+      }
+
       document.addEventListener("DOMContentLoaded", () => {
         loadRealSatelliteData();
 
-        // Reactively update satellite NDVI when farm coordinates change
+        // Reactively update satellite NDVI when farm or coordinates change
+        window.addEventListener("agritwin:farmChanged", () => {
+          loadFarmContext(true).then(() => loadRealSatelliteData());
+        });
         window.addEventListener("agritwin:locationChanged", () => {
           loadRealSatelliteData();
         });
@@ -899,9 +939,8 @@
           setLocBtn.addEventListener("click", async (event) => {
             event.preventDefault();
             const farm = await loadFarmContext(true);
-            if (!farm.success) {
-              if (alertBox) alertBox.classList.remove("d-none");
-              if (alertMsg) alertMsg.textContent = farm.error;
+            if (!farm.success || farm.hasLocation === false || farm.data?.location?.latitude == null) {
+              window.location.href = "location.html";
               return;
             }
             await loadRealSatelliteData();

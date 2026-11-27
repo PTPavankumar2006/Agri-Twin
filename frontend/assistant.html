@@ -230,12 +230,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -254,12 +248,6 @@
               <a href="evaluation.html" class="nav-item">
                 <i class="fas fa-chart-line nav-icon"></i>
                 <span class="nav-label">Model Evaluation</span>
-              </a>
-            </li>
-            <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
               </a>
             </li>
             <li>
@@ -333,10 +321,6 @@
               <i class="fas fa-map-marker-alt text-success"></i>
               <span id="topbarLocationText">Set Farm Location</span>
             </a>
-            <button class="topbar-icon-btn" title="Notifications">
-              <i class="far fa-bell"></i>
-              <span class="notification-dot"></span>
-            </button>
             <div class="topbar-user-dropdown-wrap" id="userMenuWrapper">
               <button
                 class="topbar-user-btn"
@@ -505,6 +489,42 @@
                 </button>
               </div>
 
+              <!-- Chat Conversation & Report Controls Bar -->
+              <div class="p-3 bg-light border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <div class="input-group input-group-sm" style="width: auto; min-width: 240px;">
+                    <span class="input-group-text bg-white fw-semibold"><i class="fas fa-comments text-success me-1"></i> Thread</span>
+                    <select class="form-select form-select-sm" id="conversationSelect" aria-label="Select conversation">
+                      <option value="">Current New Consultation</option>
+                    </select>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" id="newConversationBtn" title="Start a new chat thread">
+                    <i class="fas fa-plus me-1"></i> New Chat
+                  </button>
+                </div>
+
+                <div class="d-flex align-items-center gap-2 flex-wrap" id="chatReportActions">
+                  <button type="button" class="btn btn-sm btn-success fw-bold" id="btnGenerateReport" disabled>
+                    <i class="fas fa-file-medical me-1"></i> Generate Farm Report
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="btnPreviewReport" disabled>
+                    <i class="fas fa-eye me-1"></i> Preview Report
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-danger fw-semibold" id="btnDownloadPdf" disabled>
+                    <i class="fas fa-file-pdf me-1"></i> Download PDF
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="btnDownloadDocx" disabled>
+                    <i class="fas fa-file-word me-1"></i> Download DOCX
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-success fw-semibold" id="btnSaveReport" disabled>
+                    <i class="fas fa-save me-1"></i> Save Report
+                  </button>
+                </div>
+              </div>
+
+              <!-- Report Feedback Status Banner -->
+              <div id="reportStatusBanner" class="alert d-none mx-3 mt-2 mb-0 py-2 px-3 small"></div>
+
               <!-- Chat Input Bar -->
               <form class="rag-input-toolbar" id="chatForm">
                 <button
@@ -535,6 +555,43 @@
       </div>
     </div>
 
+    <!-- Conversation Report Preview Modal -->
+    <div class="modal fade" id="chatReportPreviewModal" tabindex="-1" aria-labelledby="chatReportPreviewTitle" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header bg-success text-white">
+            <div>
+              <h5 class="modal-title fw-bold mb-0" id="chatReportPreviewTitle">
+                <i class="fas fa-file-alt me-2"></i>Farm Conversation Report Preview
+              </h5>
+              <div class="small opacity-75" id="chatReportPreviewSub">Generated strictly from your AgriTwin-RAG consultation</div>
+            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-4" id="chatReportPreviewBody">
+            <div class="text-center text-muted py-4">Generating preview...</div>
+          </div>
+          <div class="modal-footer bg-light justify-content-between">
+            <a href="reports.html" class="btn btn-sm btn-outline-dark">
+              <i class="fas fa-folder-open me-1"></i> View All My Farm Reports
+            </a>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-sm btn-outline-success fw-semibold" id="modalSaveReportBtn">
+                <i class="fas fa-save me-1"></i> Save Report
+              </button>
+              <button type="button" class="btn btn-sm btn-danger fw-semibold" id="modalDownloadPdfBtn">
+                <i class="fas fa-file-pdf me-1"></i> Download PDF
+              </button>
+              <button type="button" class="btn btn-sm btn-primary fw-semibold" id="modalDownloadDocxBtn">
+                <i class="fas fa-file-word me-1"></i> Download DOCX
+              </button>
+              <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="js/auth.js"></script>
@@ -559,6 +616,409 @@
         const welcomeSpeakBtn = document.getElementById("welcomeSpeakBtn");
 
         let activeSpeakingButton = null;
+        let currentConversationId = null;
+        let lastSavedReportId = null;
+        let meaningfulTurnCount = 0;
+        let isReportActionRunning = false;
+
+        const conversationSelect = document.getElementById("conversationSelect");
+        const newConversationBtn = document.getElementById("newConversationBtn");
+        const btnGenerateReport = document.getElementById("btnGenerateReport");
+        const btnPreviewReport = document.getElementById("btnPreviewReport");
+        const btnDownloadPdf = document.getElementById("btnDownloadPdf");
+        const btnDownloadDocx = document.getElementById("btnDownloadDocx");
+        const btnSaveReport = document.getElementById("btnSaveReport");
+        const reportStatusBanner = document.getElementById("reportStatusBanner");
+        const previewModalEl = document.getElementById("chatReportPreviewModal");
+        const previewModal = previewModalEl && window.bootstrap ? new bootstrap.Modal(previewModalEl) : null;
+
+        function escapeHtml(str) {
+          return String(str ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        }
+
+        function setReportStatus(message, type = "info") {
+          if (!reportStatusBanner) return;
+          reportStatusBanner.className = `alert alert-${type} mx-3 mt-2 mb-0 py-2 px-3 small`;
+          reportStatusBanner.innerHTML = message;
+          reportStatusBanner.classList.remove("d-none");
+        }
+
+        function updateReportButtonsState() {
+          const enabled = Boolean(currentConversationId && meaningfulTurnCount > 0 && !isReportActionRunning);
+          [btnGenerateReport, btnPreviewReport, btnDownloadPdf, btnDownloadDocx, btnSaveReport].forEach((b) => {
+            if (b) b.disabled = !enabled;
+          });
+        }
+
+        function renderReportPreviewHtml(report) {
+          const h = report.header || {};
+          const summary = report.summary || {};
+          const qa = report.qa_turns || [];
+          const findings = report.findings || {};
+          const measurements = report.measurements || [];
+          const sources = report.sources_references || [];
+
+          let html = `
+            <div class="p-3 rounded-3 border bg-success-subtle bg-opacity-10 mb-4">
+              <div class="text-success fw-bold small text-uppercase">${escapeHtml(h.brand || "AgriTwin-RAG Agricultural Intelligence")}</div>
+              <h4 class="fw-bold text-dark mt-1 mb-2">${escapeHtml(h.report_title || report.report_title)}</h4>
+              <div class="row g-2 small text-dark">
+                <div class="col-md-4"><strong>Report ID:</strong> ${escapeHtml(h.report_id || report.report_id || "PREVIEW")}</div>
+                <div class="col-md-4"><strong>Farmer:</strong> ${escapeHtml(h.farmer_name || "Authenticated User")}</div>
+                <div class="col-md-4"><strong>Farm:</strong> ${escapeHtml(h.farm_name || "Not associated")}${h.farm_code ? ` (${escapeHtml(h.farm_code)})` : ""}</div>
+                <div class="col-md-4"><strong>Conversation Ref:</strong> ${escapeHtml(h.conversation_reference || "--")}</div>
+                <div class="col-md-4"><strong>Conversation Date:</strong> ${escapeHtml(h.conversation_date || "--")}</div>
+                <div class="col-md-4"><strong>Generated:</strong> ${escapeHtml(h.generated_at_display || report.generated_at || "--")}</div>
+              </div>
+            </div>
+          `;
+
+          if (summary.main_problem || (summary.key_points || []).length > 0) {
+            html += `<div class="mb-4"><h6 class="fw-bold text-success border-bottom pb-1">Conversation Summary</h6>`;
+            if (summary.main_problem) html += `<p class="small mb-2"><strong>Primary Topic:</strong> ${escapeHtml(summary.main_problem)}</p>`;
+            if ((summary.key_points || []).length > 0) {
+              html += `<ul class="small mb-0">${summary.key_points.map(k => `<li>${escapeHtml(k)}</li>`).join("")}</ul>`;
+            }
+            html += `</div>`;
+          }
+
+          if (qa.length > 0) {
+            html += `<div class="mb-4"><h6 class="fw-bold text-success border-bottom pb-1">Farmer Questions &amp; Assistant Responses</h6>`;
+            qa.forEach((t) => {
+              const srcs = [...(t.sources || []).map(s => typeof s === "object" ? `${s.source || "ICAR"} (p. ${s.page || "N/A"})` : String(s)), ...(t.data_sources || [])];
+              html += `
+                <div class="p-3 border rounded mb-2 bg-light">
+                  <div class="fw-bold text-dark small mb-1">Q${t.turn}. ${escapeHtml(t.question)}</div>
+                  <div class="small text-secondary mb-1">${escapeHtml(t.answer).replace(/\n/g, "<br>")}</div>
+                  ${srcs.length ? `<div class="text-muted" style="font-size:0.75rem;"><em>Sources / Telemetry: ${escapeHtml([...new Set(srcs)].join(", "))}</em></div>` : ""}
+                </div>
+              `;
+            });
+            html += `</div>`;
+          }
+
+          const findingCats = Object.entries(findings);
+          if (findingCats.length > 0) {
+            html += `<div class="mb-4"><h6 class="fw-bold text-success border-bottom pb-1">Agricultural Findings</h6>`;
+            findingCats.forEach(([cat, items]) => {
+              html += `<div class="fw-semibold small text-dark mt-2">${escapeHtml(cat)}</div><ul class="small mb-1">`;
+              items.forEach((it) => {
+                html += `<li><strong>[${escapeHtml(it.turn)} — ${escapeHtml(it.basis)}]:</strong> ${escapeHtml(it.finding)}</li>`;
+              });
+              html += `</ul>`;
+            });
+            html += `</div>`;
+          }
+
+          if (measurements.length > 0) {
+            html += `
+              <div class="mb-4">
+                <h6 class="fw-bold text-success border-bottom pb-1">Important Measurements &amp; Data Referenced</h6>
+                <div class="table-responsive">
+                  <table class="table table-sm table-bordered small align-middle mb-0">
+                    <thead class="table-dark"><tr><th>Parameter</th><th>Value</th><th>Unit</th><th>Source</th><th>Classification</th></tr></thead>
+                    <tbody>
+                      ${measurements.map(m => `<tr><td>${escapeHtml(m.parameter)}</td><td><strong>${escapeHtml(m.value)}</strong></td><td>${escapeHtml(m.unit)}</td><td>${escapeHtml(m.source)}</td><td>${escapeHtml(m.classification)}</td></tr>`).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `;
+          }
+
+          if (sources.length > 0) {
+            html += `
+              <div class="mb-4">
+                <h6 class="fw-bold text-success border-bottom pb-1">Sources &amp; References</h6>
+                <div class="table-responsive">
+                  <table class="table table-sm table-bordered small align-middle mb-0">
+                    <thead class="table-primary"><tr><th>Source Name</th><th>Reference</th><th>Type</th><th>Timestamp</th></tr></thead>
+                    <tbody>
+                      ${sources.map(s => `<tr><td>${escapeHtml(s.source_name)}</td><td>${escapeHtml(s.reference_detail)}</td><td>${escapeHtml(s.source_type)}</td><td>${escapeHtml(s.timestamp)}</td></tr>`).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `;
+          }
+
+          if (report.conclusion) {
+            html += `
+              <div class="p-3 border rounded bg-white">
+                <h6 class="fw-bold text-success mb-1">Conclusion</h6>
+                <p class="small mb-2">${escapeHtml(report.conclusion)}</p>
+                ${report.caveat ? `<div class="text-muted" style="font-size:0.75rem;">${escapeHtml(report.caveat)}</div>` : ""}
+              </div>
+            `;
+          }
+
+          return html;
+        }
+
+        function appendUserBubble(text, langCode = "en") {
+          const userMsg = document.createElement("div");
+          userMsg.className = "chat-bubble-user";
+          userMsg.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-1"><span class="small opacity-75"><i class="fas fa-user me-1"></i> Farmer</span><span class="badge bg-light text-dark small">${escapeHtml(String(langCode).toUpperCase())}</span></div><div>${escapeHtml(text)}</div>`;
+          chatMessages.appendChild(userMsg);
+        }
+
+        function appendAiBubble(rawAnswer, dataObj, langCode = "en", autoSpeak = false) {
+          const aiMsg = document.createElement("div");
+          aiMsg.className = "chat-bubble-ai";
+          const formattedAnswer = escapeHtml(rawAnswer || "No response received.").replace(/\n/g, "<br>");
+
+          const intents = dataObj.intents || (dataObj.sources && dataObj.sources.length > 0 ? ["RAG"] : []);
+          const badgeMap = {
+            WEATHER: `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle me-1" title="Real-time OpenWeather Telemetry"><i class="fas fa-cloud-sun me-1"></i> Weather</span>`,
+            SOIL: `<span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1" title="ISRIC SoilGrids 2.0 Rhizosphere Profile"><i class="fas fa-seedling me-1"></i> Soil</span>`,
+            SATELLITE: `<span class="badge bg-info-subtle text-info border border-info-subtle me-1" title="Sentinel-2 Level-2A Remote Sensing"><i class="fas fa-satellite me-1"></i> Sentinel-2</span>`,
+            LOCATION: `<span class="badge bg-secondary-subtle text-dark border border-secondary-subtle me-1" title="Selected Farm Coordinates"><i class="fas fa-map-marker-alt me-1"></i> GPS</span>`,
+            CROP: `<span class="badge bg-light text-success border me-1" title="Farmer Crop Profile"><i class="fas fa-leaf me-1"></i> Crop</span>`,
+            RAG: `<span class="badge bg-success-subtle text-success border border-success-subtle me-1" title="ICAR Scientific Agricultural Guidelines"><i class="fas fa-book-open me-1"></i> ICAR Knowledge</span>`,
+          };
+          const sourceBadgesHtml = intents.map((i) => badgeMap[i] || "").join("");
+
+          let sourcesHtml = "";
+          if (dataObj.sources && dataObj.sources.length > 0) {
+            const seenSources = new Set();
+            const formattedSources = [];
+            dataObj.sources.forEach((s) => {
+              let srcName = "ICAR Crop Management PDF";
+              let pg = "";
+              if (typeof s === "object" && s !== null) {
+                if (s.source) {
+                  srcName = s.source.replace(/\.pdf$/i, "").replace(/_/g, " ").toUpperCase();
+                  if (!srcName.includes("ICAR")) srcName = `ICAR ${srcName} PDF`;
+                }
+                pg = s.page ? ` — page ${s.page}` : "";
+              } else {
+                srcName = String(s);
+              }
+              const item = `• ${srcName}${pg}`;
+              if (!seenSources.has(item)) {
+                seenSources.add(item);
+                formattedSources.push(item);
+              }
+            });
+            sourcesHtml = `
+              <div class="mt-3 pt-2 border-top small text-muted">
+                <div class="fw-semibold text-dark mb-1"><i class="fas fa-book-open text-success me-1"></i> ICAR Knowledge Sources:</div>
+                <ul class="list-unstyled mb-0 ps-2">
+                  ${formattedSources.map((item) => `<li class="mb-1">${escapeHtml(item)}</li>`).join("")}
+                </ul>
+              </div>
+            `;
+          }
+
+          aiMsg.innerHTML = `
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <div class="badge bg-success text-white px-2 py-1 rounded small">
+                <i class="fas fa-robot me-1"></i> AgriTwin Copilot (${escapeHtml((dataObj.language || langCode).toUpperCase())})
+              </div>
+              <div class="d-flex align-items-center flex-wrap gap-1">${sourceBadgesHtml}</div>
+            </div>
+            <div class="lh-base text-dark">${formattedAnswer}</div>
+            ${sourcesHtml}
+            <div class="d-flex align-items-center gap-2 mt-3 pt-2 border-top">
+              <button type="button" class="btn-read-aloud read-answer-btn" title="Read answer aloud">
+                <i class="fas fa-volume-up text-success"></i> <span>Read Answer</span>
+              </button>
+            </div>
+          `;
+
+          chatMessages.appendChild(aiMsg);
+          chatMessages.scrollTop = chatMessages.scrollHeight;
+
+          const readBtn = aiMsg.querySelector(".read-answer-btn");
+          if (readBtn) {
+            readBtn.addEventListener("click", function () {
+              handleSpeechPlayback(readBtn, rawAnswer, dataObj.language || langCode);
+            });
+            if (autoSpeak) {
+              handleSpeechPlayback(readBtn, rawAnswer, dataObj.language || langCode);
+            }
+          }
+        }
+
+        function resetChatFeedToWelcome() {
+          const suggestionsEl = document.getElementById("promptSuggestionsContainer");
+          const welcomeEl = document.getElementById("welcomeAiMsg");
+          chatMessages.innerHTML = "";
+          if (suggestionsEl) chatMessages.appendChild(suggestionsEl);
+          if (welcomeEl) chatMessages.appendChild(welcomeEl);
+          meaningfulTurnCount = 0;
+          lastSavedReportId = null;
+          reportStatusBanner?.classList.add("d-none");
+          updateReportButtonsState();
+        }
+
+        async function refreshConversationsDropdown(selectId = null) {
+          if (!conversationSelect) return;
+          const res = await API.getConversations();
+          const list = (res && res.conversations) || [];
+          conversationSelect.innerHTML = '<option value="">+ New Consultation Thread</option>';
+          list.forEach((c) => {
+            const opt = document.createElement("option");
+            opt.value = c.id;
+            const farmTag = c.farm_name ? ` [${c.farm_name}]` : "";
+            opt.textContent = `${c.title || "Consultation"}${farmTag} (${c.user_turns || 0} Q)`;
+            conversationSelect.appendChild(opt);
+          });
+          if (selectId) {
+            conversationSelect.value = String(selectId);
+          } else if (currentConversationId) {
+            conversationSelect.value = String(currentConversationId);
+          }
+        }
+
+        async function loadSavedConversation(convId) {
+          if (!convId) {
+            currentConversationId = null;
+            resetChatFeedToWelcome();
+            return;
+          }
+          const res = await API.getConversation(convId);
+          if (!res || !res.success) {
+            setReportStatus(escapeHtml(res?.error || "Unable to load selected conversation."), "danger");
+            return;
+          }
+          currentConversationId = res.conversation.id;
+          lastSavedReportId = null;
+          resetChatFeedToWelcome();
+          const msgs = res.messages || [];
+          let users = 0;
+          let assistants = 0;
+          msgs.forEach((m) => {
+            if (m.role === "user") {
+              users++;
+              appendUserBubble(m.content, m.language || "en");
+            } else if (m.role === "assistant") {
+              assistants++;
+              let srcs = [];
+              let ints = [];
+              try { srcs = JSON.parse(m.sources_json || "[]"); } catch (_) {}
+              try { ints = JSON.parse(m.intents_json || "[]"); } catch (_) {}
+              appendAiBubble(m.content, { sources: srcs, intents: ints, language: m.language || "en" }, m.language || "en", false);
+            }
+          });
+          meaningfulTurnCount = Math.min(users, assistants);
+          updateReportButtonsState();
+          await refreshConversationsDropdown(currentConversationId);
+        }
+
+        async function handleGenerateAndSaveReport(showModal = true) {
+          if (!currentConversationId || meaningfulTurnCount === 0 || isReportActionRunning) return;
+          isReportActionRunning = true;
+          updateReportButtonsState();
+          setReportStatus('<i class="fas fa-spinner fa-spin me-1"></i> Generating report from your conversation history...', "info");
+          try {
+            const res = await API.generateReport(currentConversationId, false);
+            if (!res || !res.success) {
+              setReportStatus(`<i class="fas fa-exclamation-triangle me-1"></i> ${escapeHtml(res?.error || "Failed to generate report.")}`, "danger");
+              return;
+            }
+            lastSavedReportId = res.id;
+            const dedupeNote = res.deduplicated ? " (loaded existing report for this conversation)" : " and saved to My Farm Reports";
+            setReportStatus(
+              `<i class="fas fa-check-circle me-1"></i> Report <strong>${escapeHtml(res.report_id)}</strong> generated${dedupeNote}. <a href="reports.html" class="fw-bold text-success text-decoration-underline ms-2">Open My Farm Reports</a>`,
+              "success",
+            );
+            if (showModal && previewModal) {
+              document.getElementById("chatReportPreviewBody").innerHTML = renderReportPreviewHtml(res);
+              previewModal.show();
+            }
+          } finally {
+            isReportActionRunning = false;
+            updateReportButtonsState();
+          }
+        }
+
+        async function handlePreviewReportOnly() {
+          if (!currentConversationId || meaningfulTurnCount === 0 || isReportActionRunning) return;
+          isReportActionRunning = true;
+          updateReportButtonsState();
+          setReportStatus('<i class="fas fa-spinner fa-spin me-1"></i> Preparing conversation report preview...', "info");
+          try {
+            const res = await API.previewConversationReport(currentConversationId);
+            if (!res || !res.success) {
+              setReportStatus(`<i class="fas fa-exclamation-triangle me-1"></i> ${escapeHtml(res?.error || "Unable to preview report.")}`, "danger");
+              return;
+            }
+            if (res.saved_report_id) lastSavedReportId = res.saved_report_id;
+            reportStatusBanner?.classList.add("d-none");
+            if (previewModal) {
+              document.getElementById("chatReportPreviewBody").innerHTML = renderReportPreviewHtml(res);
+              previewModal.show();
+            }
+          } finally {
+            isReportActionRunning = false;
+            updateReportButtonsState();
+          }
+        }
+
+        async function handleDocumentDownload(fmt) {
+          if (!currentConversationId || meaningfulTurnCount === 0 || isReportActionRunning) return;
+          isReportActionRunning = true;
+          updateReportButtonsState();
+          const label = fmt.toUpperCase();
+          setReportStatus(`<i class="fas fa-spinner fa-spin me-1"></i> Generating &amp; preparing ${label} document...`, "info");
+          try {
+            const url = apiUrl(`/api/reports/conversation/${currentConversationId}/download/${fmt}`);
+            const resp = await fetch(url, { credentials: "include" });
+            if (!resp.ok) {
+              let errText = `Unable to download ${label} report.`;
+              try {
+                const j = await resp.json();
+                if (j?.error) errText = j.error;
+              } catch (_) {}
+              setReportStatus(`<i class="fas fa-exclamation-triangle me-1"></i> ${escapeHtml(errText)}`, "danger");
+              return;
+            }
+            const blob = await resp.blob();
+            if (!blob || blob.size === 0) {
+              setReportStatus(`<i class="fas fa-exclamation-triangle me-1"></i> Server returned an empty ${label} file.`, "danger");
+              return;
+            }
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = blobUrl;
+            a.download = `AgriTwin_Conversation_${currentConversationId}_Report.${fmt}`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+            setReportStatus(`<i class="fas fa-check-circle me-1"></i> <strong>${label}</strong> document generated, saved to My Farm Reports, and downloaded.`, "success");
+          } catch (err) {
+            setReportStatus(`<i class="fas fa-exclamation-triangle me-1"></i> Network error downloading ${label} document.`, "danger");
+          } finally {
+            isReportActionRunning = false;
+            updateReportButtonsState();
+          }
+        }
+
+        btnGenerateReport?.addEventListener("click", () => handleGenerateAndSaveReport(true));
+        btnPreviewReport?.addEventListener("click", handlePreviewReportOnly);
+        btnSaveReport?.addEventListener("click", () => handleGenerateAndSaveReport(false));
+        btnDownloadPdf?.addEventListener("click", () => handleDocumentDownload("pdf"));
+        btnDownloadDocx?.addEventListener("click", () => handleDocumentDownload("docx"));
+        document.getElementById("modalSaveReportBtn")?.addEventListener("click", () => handleGenerateAndSaveReport(false));
+        document.getElementById("modalDownloadPdfBtn")?.addEventListener("click", () => handleDocumentDownload("pdf"));
+        document.getElementById("modalDownloadDocxBtn")?.addEventListener("click", () => handleDocumentDownload("docx"));
+
+        conversationSelect?.addEventListener("change", async () => {
+          await loadSavedConversation(conversationSelect.value);
+        });
+        newConversationBtn?.addEventListener("click", () => {
+          currentConversationId = null;
+          if (conversationSelect) conversationSelect.value = "";
+          resetChatFeedToWelcome();
+        });
+
+        await refreshConversationsDropdown();
 
         // Multilingual Prompt Suggestions for all 4 key languages
         const SUGGESTED_PROMPTS = {
@@ -974,10 +1434,7 @@
             }
 
             // Append User Message
-            const userMsg = document.createElement("div");
-            userMsg.className = "chat-bubble-user";
-            userMsg.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-1"><span class="small opacity-75"><i class="fas fa-user me-1"></i> Farmer</span><span class="badge bg-light text-dark small">${lang.toUpperCase()}</span></div><div>${query}</div>`;
-            chatMessages.appendChild(userMsg);
+            appendUserBubble(query, lang);
             chatInput.value = "";
             chatMessages.scrollTop = chatMessages.scrollHeight;
 
@@ -1015,6 +1472,7 @@
                 query,
                 activeFarmContext,
                 lang,
+                currentConversationId,
               );
               thinkingMsg.remove();
 
@@ -1024,112 +1482,23 @@
                   "Unable to generate agricultural recommendation.";
                 const errorMsg = document.createElement("div");
                 errorMsg.className = "chat-bubble-ai";
-                errorMsg.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i> ${errorText}</span>`;
+                errorMsg.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i> ${escapeHtml(errorText)}</span>`;
                 chatMessages.appendChild(errorMsg);
                 chatMessages.scrollTop = chatMessages.scrollHeight;
                 return;
               }
 
-              const aiMsg = document.createElement("div");
-              aiMsg.className = "chat-bubble-ai";
+              if (data.conversation_id) {
+                currentConversationId = data.conversation_id;
+              }
+              meaningfulTurnCount += 1;
+              updateReportButtonsState();
+              refreshConversationsDropdown(currentConversationId);
 
               const rawAnswer = data.answer || "No response received.";
-              let formattedAnswer = rawAnswer.replace(/\n/g, "<br>");
-
-              // Active Data Source Badges
-              let sourceBadgesHtml = "";
-              const intents =
-                data.intents ||
-                (data.sources && data.sources.length > 0 ? ["RAG"] : []);
-              const badgeMap = {
-                WEATHER: `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle me-1" title="Real-time OpenWeather Telemetry"><i class="fas fa-cloud-sun me-1"></i> Weather</span>`,
-                SOIL: `<span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1" title="ISRIC SoilGrids 2.0 Rhizosphere Profile"><i class="fas fa-seedling me-1"></i> Soil (ISRIC)</span>`,
-                SATELLITE: `<span class="badge bg-info-subtle text-info border border-info-subtle me-1" title="Sentinel-2 Level-2A Remote Sensing"><i class="fas fa-satellite me-1"></i> Sentinel-2</span>`,
-                LOCATION: `<span class="badge bg-secondary-subtle text-dark border border-secondary-subtle me-1" title="Selected Farm Coordinates"><i class="fas fa-map-marker-alt me-1"></i> GPS</span>`,
-                CROP: `<span class="badge bg-light text-success border me-1" title="Farmer Crop Profile"><i class="fas fa-leaf me-1"></i> Crop</span>`,
-                RAG: `<span class="badge bg-success-subtle text-success border border-success-subtle me-1" title="ICAR Scientific Agricultural Guidelines"><i class="fas fa-book-open me-1"></i> ICAR Knowledge</span>`,
-              };
-              sourceBadgesHtml = intents.map((i) => badgeMap[i] || "").join("");
-
-              // Provenance & Source Citations
-              let sourcesHtml = "";
-              if (data.sources && data.sources.length > 0) {
-                const seenSources = new Set();
-                const formattedSources = [];
-                data.sources.forEach((s) => {
-                  let srcName = "ICAR Crop Management PDF";
-                  let pg = "";
-                  if (typeof s === "object" && s !== null) {
-                    if (s.source) {
-                      srcName = s.source
-                        .replace(/\.pdf$/i, "")
-                        .replace(/_/g, " ")
-                        .toUpperCase();
-                      if (!srcName.includes("ICAR"))
-                        srcName = `ICAR ${srcName} PDF`;
-                    }
-                    pg = s.page ? ` — page ${s.page}` : "";
-                  } else {
-                    srcName = String(s);
-                  }
-                  const item = `• ${srcName}${pg}`;
-                  if (!seenSources.has(item)) {
-                    seenSources.add(item);
-                    formattedSources.push(item);
-                  }
-                });
-                sourcesHtml = `
-                  <div class="mt-3 pt-2 border-top small text-muted">
-                    <div class="fw-semibold text-dark mb-1"><i class="fas fa-book-open text-success me-1"></i> ICAR Knowledge Sources:</div>
-                    <ul class="list-unstyled mb-0 ps-2">
-                      ${formattedSources.map((item) => `<li class="mb-1">${item}</li>`).join("")}
-                    </ul>
-                  </div>
-                `;
-              }
-
-              aiMsg.innerHTML = `
-                <div class="d-flex align-items-center justify-content-between mb-2">
-                  <div class="badge bg-success text-white px-2 py-1 rounded small">
-                    <i class="fas fa-robot me-1"></i> AgriTwin Copilot (${(data.language || lang).toUpperCase()})
-                  </div>
-                  <div class="d-flex align-items-center flex-wrap gap-1">${sourceBadgesHtml}</div>
-                </div>
-                <div class="lh-base text-dark">${formattedAnswer}</div>
-                ${sourcesHtml}
-                <div class="d-flex align-items-center gap-2 mt-3 pt-2 border-top">
-                  <button type="button" class="btn-read-aloud read-answer-btn" title="Read answer aloud">
-                    <i class="fas fa-volume-up text-success"></i> <span>Read Answer</span>
-                  </button>
-                </div>
-              `;
-
-              chatMessages.appendChild(aiMsg);
-              chatMessages.scrollTop = chatMessages.scrollHeight;
-
-              // Hook up Speak Answer Button
-              const readBtn = aiMsg.querySelector(".read-answer-btn");
-              if (readBtn) {
-                readBtn.addEventListener("click", function () {
-                  handleSpeechPlayback(
-                    readBtn,
-                    rawAnswer,
-                    data.language || lang,
-                  );
-                });
-              }
-
-              // Automatically speak answer if question was asked via microphone
-              if (resumedFromVoice) {
-                resumedFromVoice = false;
-                if (readBtn) {
-                  handleSpeechPlayback(
-                    readBtn,
-                    rawAnswer,
-                    data.language || lang,
-                  );
-                }
-              }
+              const shouldAutoSpeak = Boolean(resumedFromVoice);
+              resumedFromVoice = false;
+              appendAiBubble(rawAnswer, data, lang, shouldAutoSpeak);
             } catch (err) {
               thinkingMsg.remove();
               const errorMsg = document.createElement("div");
@@ -1143,10 +1512,13 @@
 
         let resumedFromVoice = false;
 
-        // Auto-populate and trigger query from URL parameters
+        // Auto-populate and trigger query or load saved conversation from URL parameters
         const urlParams = new URLSearchParams(window.location.search);
+        const paramConvId = urlParams.get("conversation_id");
         const initialQuery = urlParams.get("query");
-        if (initialQuery && chatInput && sendBtn) {
+        if (paramConvId) {
+          await loadSavedConversation(paramConvId);
+        } else if (initialQuery && chatInput && sendBtn) {
           chatInput.value = initialQuery;
           setTimeout(() => {
             sendBtn.click();

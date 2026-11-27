@@ -109,12 +109,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -133,12 +127,6 @@
               <a href="evaluation.html" class="nav-item">
                 <i class="fas fa-chart-line nav-icon"></i>
                 <span class="nav-label">Model Evaluation</span>
-              </a>
-            </li>
-            <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
               </a>
             </li>
             <li>
@@ -198,10 +186,6 @@
               <i class="fas fa-map-marker-alt text-success"></i>
               <span id="topbarLocationText">Set Farm Location</span>
             </a>
-            <button class="topbar-icon-btn" title="Notifications">
-              <i class="far fa-bell"></i>
-              <span class="notification-dot"></span>
-            </button>
             <div class="topbar-user-dropdown-wrap" id="userMenuWrapper">
               <button
                 class="topbar-user-btn"
@@ -249,16 +233,23 @@
           <section class="hero-welcome-card mb-4">
             <div class="hero-left-content">
               <div class="d-flex align-items-center gap-2 mb-1">
-                <span class="badge bg-success text-white px-2 py-1 small">
+                <span class="badge bg-success text-white px-2 py-1 small" id="twinStatusBadge">
                   <i class="fas fa-circle me-1" style="font-size: 8px"></i>
-                  DIGITAL TWIN ONLINE
+                  DIGITAL TWIN SYNCHRONIZED
                 </span>
-                <span class="text-white-50 small">Telemetry Sync Active</span>
+                <span class="text-white-50 small" id="twinLastSyncText">Awaiting farm sync...</span>
               </div>
-              <h2 class="hero-heading" id="twinHeroTitle">FARM-001 • Biophysical Digital Twin</h2>
-              <p class="hero-subtitle mb-0">
-                Centralized representation integrating OpenWeather climate telemetry, ISRIC SoilGrids rhizosphere profile, Sentinel-2 spectral NDVI, and crop phenology into a unified farm state.
+              <h2 class="hero-heading" id="twinHeroTitle">Selected Farm • Biophysical Digital Twin</h2>
+              <p class="hero-subtitle mb-2">
+                Centralized representation integrating OpenWeather climate telemetry, ISRIC SoilGrids rhizosphere profile, Sentinel-2 spectral NDVI, farm boundaries, and crop phenology for the selected farm.
               </p>
+              <div class="d-flex flex-wrap gap-2 small text-white-50" id="twinGeoSummary">
+                <span><i class="fas fa-map-pin me-1 text-success"></i>Coords: --</span>
+                <span>•</span>
+                <span><i class="fas fa-draw-polygon me-1 text-success"></i>Boundary: Checking...</span>
+                <span>•</span>
+                <span><i class="fas fa-broadcast-tower me-1 text-warning"></i>Live IoT Sensors: Not connected (using OpenWeather / SoilGrids / Sentinel-2)</span>
+              </div>
             </div>
             <div class="hero-right-action">
               <button
@@ -320,26 +311,26 @@
                 <span class="metric-big-num" id="twinNdvi">--</span>
                 <span class="metric-unit">NDVI</span>
               </div>
-              <div class="metric-status-sub" id="twinNdviSub">Vigor: Calculating...</div>
+              <div class="metric-status-sub" id="twinNdviSub">Unavailable</div>
               <div class="metric-trend-row mt-2 pt-2 border-top">
                 <span class="badge bg-light text-dark border small"><i class="fas fa-satellite me-1 text-info"></i>Source: Sentinel-2 Level-2A</span>
               </div>
             </div>
 
-            <!-- Crop Phenology Node -->
+            <!-- Telemetry Scope Node -->
             <div class="metric-card">
               <div class="metric-card-top">
-                <span class="metric-name">Crop Phenology Node</span>
+                <span class="metric-name">Location &amp; Mode</span>
                 <div class="metric-icon-wrap icon-wrap-orange">
-                  <i class="fas fa-dna"></i>
+                  <i class="fas fa-map-marker-alt"></i>
                 </div>
               </div>
               <div class="metric-value-row">
-                <span class="metric-big-num fs-4" id="twinCropStage">Flowering</span>
+                <span class="metric-big-num fs-5 text-truncate" id="twinCropStage">Optional Location</span>
               </div>
-              <div class="metric-status-sub text-truncate" id="twinCropSub">Rice (MTU-1010) • 5.0 Acres</div>
+              <div class="metric-status-sub text-truncate" id="twinCropSub">Direct platform mode (no profile needed)</div>
               <div class="metric-trend-row mt-2 pt-2 border-top">
-                <span class="badge bg-light text-dark border small"><i class="fas fa-user-edit me-1 text-warning"></i>Source: Farmer Profile</span>
+                <a href="location.html" class="badge bg-light text-success border text-decoration-none small"><i class="fas fa-compass me-1"></i>Select Location</a>
               </div>
             </div>
 
@@ -352,9 +343,9 @@
                 </div>
               </div>
               <div class="metric-value-row">
-                <span class="metric-big-num fs-4 text-truncate" id="twinDiseaseObsTitle">No Disease</span>
+                <span class="metric-big-num fs-4 text-truncate" id="twinDiseaseObsTitle">No observation</span>
               </div>
-              <div class="metric-status-sub text-truncate" id="twinDiseaseObsSub">Model Confidence: --</div>
+              <div class="metric-status-sub text-truncate" id="twinDiseaseObsSub">No leaf scan recorded</div>
               <div class="metric-trend-row mt-2 pt-2 border-top">
                 <span class="badge bg-light text-dark border small"><i class="fas fa-microscope me-1 text-danger"></i>Source: Image Model Observation</span>
               </div>
@@ -436,21 +427,21 @@
                       <tbody>
                         <tr>
                           <td class="text-start"><strong>Rhizosphere Moisture</strong></td>
-                          <td id="simBaseMoist">28.0%</td>
-                          <td class="text-danger fw-bold" id="simTargetMoist">19.5%</td>
-                          <td class="text-danger" id="simDeltaMoist">-8.5%</td>
+                          <td id="simBaseMoist">--</td>
+                          <td class="text-danger fw-bold" id="simTargetMoist">--</td>
+                          <td class="text-danger" id="simDeltaMoist">--</td>
                         </tr>
                         <tr>
                           <td class="text-start"><strong>Microclimate Temperature</strong></td>
-                          <td id="simBaseTemp">32.8°C</td>
-                          <td class="text-danger fw-bold" id="simTargetTemp">34.3°C</td>
-                          <td class="text-danger" id="simDeltaTemp">+1.5°C</td>
+                          <td id="simBaseTemp">--</td>
+                          <td class="text-danger fw-bold" id="simTargetTemp">--</td>
+                          <td class="text-danger" id="simDeltaTemp">--</td>
                         </tr>
                         <tr>
                           <td class="text-start"><strong>Canopy NDVI Signal</strong></td>
-                          <td id="simBaseNdvi">0.42</td>
-                          <td class="text-warning fw-bold" id="simTargetNdvi">0.36</td>
-                          <td class="text-warning" id="simDeltaNdvi">-0.06</td>
+                          <td id="simBaseNdvi">--</td>
+                          <td class="text-warning fw-bold" id="simTargetNdvi">--</td>
+                          <td class="text-warning" id="simDeltaNdvi">--</td>
                         </tr>
                       </tbody>
                     </table>
@@ -462,11 +453,41 @@
                       <i class="fas fa-brain text-success me-1"></i> ICAR RAG Agronomic Impact Analysis:
                     </div>
                     <div class="small text-secondary lh-base" id="simAnalysisText">
-                      Click "Run What-If Scenario Analysis" to evaluate the biophysical implications on your digital twin.
+                      Click "Run What-If Scenario Analysis" to evaluate hypothetical transitions grounded in your current farm measurements.
                     </div>
                   </div>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <!-- SYNCHRONIZED HISTORICAL OBSERVATIONS & RISK STATUS -->
+          <section class="app-panel">
+            <div class="panel-header-row">
+              <div class="panel-title">
+                <i class="fas fa-history text-primary"></i> Synchronized Farm History & Risk State
+              </div>
+              <span class="badge bg-light text-dark border" id="twinRiskSummaryBadge">Risk: Checking...</span>
+            </div>
+            <p class="small text-muted mb-3">
+              Genuine recorded observations stored in SQLite for the selected farm. Hardware IoT sensor streams are marked unavailable when no physical sensor is paired.
+            </p>
+            <div class="table-responsive">
+              <table class="table table-sm table-hover align-middle small mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th>Domain</th>
+                    <th>Recorded Observation</th>
+                    <th>Data Source</th>
+                    <th>Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody id="twinHistoryTableBody">
+                  <tr>
+                    <td colspan="4" class="text-center text-muted py-3">Loading synchronized farm history...</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </section>
         </main>
@@ -490,7 +511,7 @@
         // Hero
         const heroTitle = document.getElementById("twinHeroTitle");
         if (heroTitle) {
-          heroTitle.textContent = `${state.farm_id || "FARM-001"} • ${state.crop.name || "Rice"} Biophysical Digital Twin`;
+          heroTitle.textContent = `${state.farm_id || "Farm"} • ${state.crop.name || "Crop"} Biophysical Digital Twin`;
         }
 
         // 1. Weather Node
@@ -506,23 +527,58 @@
         if (twinSoilMoist) twinSoilMoist.textContent = state.soil.moisture !== null ? Number(state.soil.moisture).toFixed(0) : "--";
         const twinSoilSub = document.getElementById("twinSoilSub");
         if (twinSoilSub) {
-          twinSoilSub.textContent = `pH: ${state.soil.ph !== null ? Number(state.soil.ph).toFixed(1) : "--"} • ${state.soil.soil_type || "Clay Loam"}`;
+          twinSoilSub.textContent = `pH: ${state.soil.ph !== null ? Number(state.soil.ph).toFixed(1) : "--"} • ${state.soil.soil_type || "Unavailable"}`;
         }
 
         // 3. Satellite Node
         const twinNdvi = document.getElementById("twinNdvi");
-        if (twinNdvi) twinNdvi.textContent = state.satellite.ndvi !== null ? Number(state.satellite.ndvi).toFixed(2) : "--";
+        if (twinNdvi) twinNdvi.textContent = state.satellite.ndvi !== null && state.satellite.ndvi !== undefined ? Number(state.satellite.ndvi).toFixed(4) : "--";
         const twinNdviSub = document.getElementById("twinNdviSub");
         if (twinNdviSub) {
-          twinNdviSub.textContent = state.satellite.vegetation_status || "Moderate vegetation vigor";
+          twinNdviSub.textContent = state.satellite.vegetation_status || state.satellite.vegetationStatus || "Satellite data unavailable";
         }
 
-        // 4. Crop Node
+        // Simulation baseline preview reflects real current farm values (never hardcoded)
+        const baseMoist = document.getElementById("simBaseMoist");
+        if (baseMoist) baseMoist.textContent = state.soil.moisture !== null && state.soil.moisture !== undefined ? `${Number(state.soil.moisture).toFixed(1)}%` : "Unavailable";
+        const baseTemp = document.getElementById("simBaseTemp");
+        if (baseTemp) baseTemp.textContent = state.weather.temperature !== null && state.weather.temperature !== undefined ? `${Number(state.weather.temperature).toFixed(1)}°C` : "Unavailable";
+        const baseNdvi = document.getElementById("simBaseNdvi");
+        if (baseNdvi) baseNdvi.textContent = state.satellite.ndvi !== null && state.satellite.ndvi !== undefined ? Number(state.satellite.ndvi).toFixed(4) : "Unavailable";
+
+        const geoSummary = document.getElementById("twinGeoSummary");
+        if (geoSummary) {
+          const coordsStr = state.location.latitude !== null && state.location.longitude !== null
+            ? `${Number(state.location.latitude).toFixed(5)}°, ${Number(state.location.longitude).toFixed(5)}°`
+            : "Unavailable";
+          const hasBoundary = Array.isArray(state.location.boundary) && state.location.boundary.length >= 3;
+          const boundaryStr = hasBoundary ? `${state.location.boundary.length} vertices configured` : "Not drawn";
+          geoSummary.innerHTML = `
+            <span><i class="fas fa-map-pin me-1 text-success"></i>Coords: ${coordsStr}</span>
+            <span>•</span>
+            <span><i class="fas fa-draw-polygon me-1 text-success"></i>Boundary: ${boundaryStr}</span>
+            <span>•</span>
+            <span><i class="fas fa-broadcast-tower me-1 text-warning"></i>Live Field IoT Sensors: Unavailable (External telemetry active)</span>
+          `;
+        }
+
+        const lastSyncEl = document.getElementById("twinLastSyncText");
+        if (lastSyncEl) {
+          lastSyncEl.textContent = state.last_synced ? `Last synced: ${new Date(state.last_synced).toLocaleString()}` : "Awaiting farm telemetry sync";
+        }
+
+        // 4. Location Mode Node
         const twinCropStage = document.getElementById("twinCropStage");
-        if (twinCropStage) twinCropStage.textContent = state.crop.growth_stage || "Flowering";
+        if (twinCropStage) {
+          twinCropStage.textContent = state.location.latitude !== null && state.location.longitude !== null
+            ? (state.location.locality || state.location.place_name || "Location Selected")
+            : "Optional (Not Set)";
+        }
         const twinCropSub = document.getElementById("twinCropSub");
         if (twinCropSub) {
-          twinCropSub.textContent = `${state.crop.name || "Rice"} (${state.crop.variety || "MTU-1010"}) • ${state.crop.area_acres || 5.0} Acres`;
+          twinCropSub.textContent = state.location.latitude !== null && state.location.longitude !== null
+            ? `${Number(state.location.latitude).toFixed(4)}°, ${Number(state.location.longitude).toFixed(4)}°`
+            : "Select a location to sync live layers";
         }
 
         // 5. Disease Observation Node
@@ -548,12 +604,64 @@
         }
       }
 
+      async function loadTwinHistory() {
+        const tbody = document.getElementById("twinHistoryTableBody");
+        const riskBadge = document.getElementById("twinRiskSummaryBadge");
+        if (!tbody) return;
+        try {
+          const dtRes = await API.getDigitalTwinState();
+          if (!dtRes || !dtRes.success) {
+            tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-3">${dtRes?.error || "Digital Twin state unavailable for this farm."}</td></tr>`;
+            return;
+          }
+          if (riskBadge) {
+            const lr = dtRes.latest_risk || {};
+            riskBadge.textContent = lr.evaluated
+              ? `Latest Risk: ${(lr.overall_level || "INSUFFICIENT").toUpperCase()}${lr.overall_score !== null && lr.overall_score !== undefined ? ` (${lr.overall_score}/100)` : ""}`
+              : "Latest Risk: Not evaluated";
+          }
+          const rows = [];
+          (dtRes.history?.satellite_observations || []).slice(0, 4).forEach((s) => {
+            rows.push(`<tr>
+              <td><span class="badge bg-success-subtle text-success border">Satellite NDVI</span></td>
+              <td>NDVI ${Number(s.ndvi).toFixed(4)} (${s.vegetation_condition || "Sentinel-2"}, Cloud: ${s.cloud_percentage ?? "--"}%)</td>
+              <td>${s.source || "Sentinel-2 Level-2A"}</td>
+              <td>${s.acquisition_date}</td>
+            </tr>`);
+          });
+          (dtRes.history?.soil_measurements || []).slice(0, 4).forEach((so) => {
+            rows.push(`<tr>
+              <td><span class="badge bg-info-subtle text-info border">Soil (${so.source_type})</span></td>
+              <td>pH: ${so.ph ?? "--"} • Moisture: ${so.moisture ?? "--"}% • Texture: ${so.texture_class || "--"}</td>
+              <td>${so.source_name || "SoilGrids"}</td>
+              <td>${so.collected_at || so.created_at}</td>
+            </tr>`);
+          });
+          (dtRes.history?.disease_observations || []).slice(0, 4).forEach((d) => {
+            rows.push(`<tr>
+              <td><span class="badge bg-danger-subtle text-danger border">Disease Scan</span></td>
+              <td>${d.prediction} (${(Number(d.confidence || 0) * 100).toFixed(1)}% conf)</td>
+              <td>${d.model_name || "MobileNetV2"}</td>
+              <td>${d.created_at}</td>
+            </tr>`);
+          });
+          tbody.innerHTML = rows.length > 0
+            ? rows.join("")
+            : `<tr><td colspan="4" class="text-center text-muted py-3">No recorded soil, satellite, or disease observations yet for this farm. Click 'Sync Live Telemetry' to acquire.</td></tr>`;
+        } catch (err) {
+          tbody.innerHTML = `<tr><td colspan="4" class="text-center text-danger py-3">Failed to load farm history: ${err.message}</td></tr>`;
+        }
+      }
+
       document.addEventListener("DOMContentLoaded", () => {
         // Initial render & subscription
         if (typeof FarmState !== "undefined") {
           FarmState.subscribe(renderTwinUI);
           renderTwinUI(FarmState.get());
         }
+        loadTwinHistory();
+        window.addEventListener("agritwin:farmChanged", loadTwinHistory);
+        window.addEventListener("agritwin:locationChanged", loadTwinHistory);
 
         // Sync button
         const syncBtn = document.getElementById("twinSyncBtn");
@@ -622,13 +730,17 @@
                 const tDiff = (res.simulated_state.temperature - res.baseline_state.temperature).toFixed(1);
                 document.getElementById("simDeltaTemp").textContent = `${tDiff > 0 ? "+" : ""}${tDiff}°C`;
 
-                document.getElementById("simBaseNdvi").textContent = `${res.baseline_state.ndvi}`;
-                document.getElementById("simTargetNdvi").textContent = `${res.simulated_state.ndvi}`;
-                const nDiff = (res.simulated_state.ndvi - res.baseline_state.ndvi).toFixed(2);
-                document.getElementById("simDeltaNdvi").textContent = `${nDiff > 0 ? "+" : ""}${nDiff}`;
+                document.getElementById("simBaseNdvi").textContent = res.baseline_state.ndvi !== null && res.baseline_state.ndvi !== undefined ? `${res.baseline_state.ndvi}` : "Unavailable";
+                document.getElementById("simTargetNdvi").textContent = res.simulated_state.ndvi !== null && res.simulated_state.ndvi !== undefined ? `${res.simulated_state.ndvi}` : "Unavailable";
+                const nDiff = (res.simulated_state.ndvi !== null && res.baseline_state.ndvi !== null)
+                  ? (res.simulated_state.ndvi - res.baseline_state.ndvi).toFixed(2)
+                  : null;
+                document.getElementById("simDeltaNdvi").textContent = nDiff !== null ? `${nDiff > 0 ? "+" : ""}${nDiff}` : "--";
 
                 let formattedAnalysis = res.analysis.replace(/\n/g, "<br>");
                 document.getElementById("simAnalysisText").innerHTML = formattedAnalysis;
+              } else {
+                document.getElementById("simAnalysisText").innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i>${res?.error || "Simulation could not run because required live telemetry is unavailable."}</span>`;
               }
             } catch (err) {
               console.error("Simulation run error:", err);

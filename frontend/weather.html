@@ -109,12 +109,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -133,12 +127,6 @@
               <a href="evaluation.html" class="nav-item">
                 <i class="fas fa-chart-line nav-icon"></i>
                 <span class="nav-label">Model Evaluation</span>
-              </a>
-            </li>
-            <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
               </a>
             </li>
             <li>
@@ -443,90 +431,22 @@
           </section>
 
           <!-- ====================================================
-               SECTION 2: 7-DAY FORECAST
+               SECTION 2: 5-DAY OPENWEATHER FORECAST
                ==================================================== -->
           <section class="app-panel mb-4">
             <div class="panel-header-row mb-3">
               <div class="panel-title">
-                <i class="fas fa-calendar-alt text-success"></i> 7-Day Forecast
+                <i class="fas fa-calendar-alt text-success"></i> 5-Day Forecast (OpenWeather)
               </div>
-              <span class="badge bg-light text-muted border small"
-                >Agrometeorological Outlook</span
+              <span class="badge bg-light text-muted border small" id="forecastSourceBadge"
+                >OpenWeather Forecast API</span
               >
             </div>
 
-            <!-- Horizontal Scan Track -->
+            <!-- Horizontal Scan Track (populated dynamically from /api/weather/forecast) -->
             <div class="forecast-track-container" id="forecastTrack">
-              <!-- Today -->
-              <div class="forecast-day-item today-active">
-                <span class="forecast-day-name">TODAY</span>
-                <i class="fas fa-cloud-sun text-warning forecast-icon"></i>
-                <div class="forecast-temp-range">
-                  33° <span class="forecast-temp-min">/ 24°</span>
-                </div>
-                <span class="forecast-rain-pill">0% Rain</span>
-              </div>
-
-              <!-- Mon -->
-              <div class="forecast-day-item">
-                <span class="forecast-day-name">MON</span>
-                <i class="fas fa-sun text-warning forecast-icon"></i>
-                <div class="forecast-temp-range">
-                  34° <span class="forecast-temp-min">/ 25°</span>
-                </div>
-                <span class="forecast-rain-pill">5% Rain</span>
-              </div>
-
-              <!-- Tue -->
-              <div class="forecast-day-item">
-                <span class="forecast-day-name">TUE</span>
-                <i class="fas fa-cloud-sun text-warning forecast-icon"></i>
-                <div class="forecast-temp-range">
-                  32° <span class="forecast-temp-min">/ 24°</span>
-                </div>
-                <span class="forecast-rain-pill">15% Rain</span>
-              </div>
-
-              <!-- Wed -->
-              <div class="forecast-day-item">
-                <span class="forecast-day-name">WED</span>
-                <i class="fas fa-cloud-rain text-primary forecast-icon"></i>
-                <div class="forecast-temp-range">
-                  30° <span class="forecast-temp-min">/ 23°</span>
-                </div>
-                <span class="forecast-rain-pill">45% Rain</span>
-              </div>
-
-              <!-- Thu -->
-              <div class="forecast-day-item">
-                <span class="forecast-day-name">THU</span>
-                <i
-                  class="fas fa-cloud-showers-heavy text-primary forecast-icon"
-                ></i>
-                <div class="forecast-temp-range">
-                  29° <span class="forecast-temp-min">/ 22°</span>
-                </div>
-                <span class="forecast-rain-pill">60% Rain</span>
-              </div>
-
-              <!-- Fri -->
-              <div class="forecast-day-item">
-                <span class="forecast-day-name">FRI</span>
-                <i class="fas fa-cloud-sun text-warning forecast-icon"></i>
-                <div class="forecast-temp-range">
-                  31° <span class="forecast-temp-min">/ 23°</span>
-                </div>
-                <span class="forecast-rain-pill">20% Rain</span>
-              </div>
-
-              <!-- Sat -->
-              <div class="forecast-day-item">
-                <span class="forecast-day-name">SAT</span>
-                <i class="fas fa-sun text-warning forecast-icon"></i>
-                <div class="forecast-temp-range">
-                  33° <span class="forecast-temp-min">/ 24°</span>
-                </div>
-                <span class="forecast-rain-pill">10% Rain</span>
+              <div class="text-muted small py-3 text-center w-100">
+                Loading live OpenWeather forecast...
               </div>
             </div>
           </section>
@@ -607,8 +527,7 @@
             >
               <span>
                 <i class="fas fa-info-circle text-success me-1"></i>
-                Analyzing weather for: <strong>Rice Paddy</strong> •
-                <strong>Flowering Stage</strong> • <strong>FARM-001</strong>
+                Analyzing weather for the saved farm location
               </span>
               <a
                 href="assistant.html"
@@ -734,16 +653,17 @@
         const errorMsg = document.getElementById("weatherErrorMessage");
 
         const locationEl = document.getElementById("weatherLocation");
-        if (locationEl) locationEl.textContent = "Loading farm context...";
+        if (locationEl) locationEl.textContent = "Checking optional location...";
         const farmResult = await loadFarmContext();
-        if (!farmResult.success) {
+        const loc = farmResult.data?.location || {};
+        if (!farmResult.success || farmResult.hasLocation === false || loc.latitude == null || loc.longitude == null) {
           if (noLocBanner) noLocBanner.classList.remove("d-none");
           const bannerText = noLocBanner?.querySelector("strong");
           if (bannerText)
-            bannerText.textContent = "Farm context is unavailable.";
+            bannerText.textContent = !farmResult.success ? "Unable to load location context." : "Optional location not set.";
           const bannerDetail = noLocBanner?.querySelector(".small");
-          if (bannerDetail) bannerDetail.textContent = farmResult.error;
-          if (locationEl) locationEl.textContent = "Farm context unavailable";
+          if (bannerDetail) bannerDetail.textContent = !farmResult.success ? farmResult.error : "Select a location on the Location page to fetch live OpenWeather telemetry.";
+          if (locationEl) locationEl.textContent = "Optional location not set";
           return;
         }
 
@@ -905,6 +825,9 @@
           if (tempVal !== null && humidityVal !== null) {
             updateAgriculturalImpact(tempVal, humidityVal);
           }
+
+          // Section 2: Load genuine 5-day forecast from OpenWeather
+          loadWeatherForecastTrack(savedLat, savedLon);
         } catch (err) {
           console.error("Error loading live weather:", err);
           if (errorContainer) {
@@ -915,11 +838,49 @@
         }
       }
 
+      async function loadWeatherForecastTrack(lat, lon) {
+        const track = document.getElementById("forecastTrack");
+        if (!track) return;
+        try {
+          const fc = await API.getWeatherForecast(lat, lon);
+          if (!fc || !fc.success || !Array.isArray(fc.days) || fc.days.length === 0) {
+            track.innerHTML = `<div class="text-muted small py-3 text-center w-100">${fc?.error || "Forecast data unavailable from OpenWeather."}</div>`;
+            return;
+          }
+          track.innerHTML = fc.days
+            .map((d, idx) => {
+              const dt = new Date(d.date + "T00:00:00Z");
+              const dayLabel = idx === 0
+                ? "TODAY"
+                : dt.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }).toUpperCase();
+              const iconHtml = getWeatherIconHtml(d.condition, d.condition).replace("class=\"", "class=\"forecast-icon ");
+              const tMax = d.temp_max !== null ? `${Math.round(d.temp_max)}°` : "--°";
+              const tMin = d.temp_min !== null ? `/ ${Math.round(d.temp_min)}°` : "";
+              return `
+                <div class="forecast-day-item ${idx === 0 ? "today-active" : ""}">
+                  <span class="forecast-day-name">${dayLabel}</span>
+                  ${iconHtml}
+                  <div class="forecast-temp-range">
+                    ${tMax} <span class="forecast-temp-min">${tMin}</span>
+                  </div>
+                  <span class="forecast-rain-pill">${d.rain_prob_pct ?? 0}% Rain (${d.rain_mm ?? 0} mm)</span>
+                </div>
+              `;
+            })
+            .join("");
+        } catch (e) {
+          track.innerHTML = `<div class="text-muted small py-3 text-center w-100">Forecast data unavailable.</div>`;
+        }
+      }
+
       document.addEventListener("DOMContentLoaded", () => {
         // Load real weather immediately
         loadRealWeatherData();
 
-        // Reactively update weather when farm coordinates change
+        // Reactively update weather when farm or coordinates change
+        window.addEventListener("agritwin:farmChanged", () => {
+          loadFarmContext(true).then(() => loadRealWeatherData());
+        });
         window.addEventListener("agritwin:locationChanged", () => {
           loadRealWeatherData();
         });

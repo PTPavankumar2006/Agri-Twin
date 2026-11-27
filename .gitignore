@@ -1,6 +1,7 @@
 # Environment variables and secrets
 .env
 .env.*
+!.env.example
 
 # Virtual environments
 .venv/
@@ -10,9 +11,25 @@ venv/
 __pycache__/
 *.py[cod]
 
-# ChromaDB generated database
+# ChromaDB generated database (root-level and backend path)
 rag/chroma_db/
 rag/chroma_db_test/
+backend/rag/chroma_db/
+backend/rag/chroma_db_test/
+
+# SQLite databases (contain real user data - never commit)
+backend/database/*.db
+*.db
+
+# ML model weights (large binary files - use Git LFS or store separately)
+backend/models/*.pth
+backend/models/*.pt
+models/*.pth
+models/*.pt
+
+# Feedback and evaluation logs (may contain real usage data)
+backend/feedback_log.json
+feedback_log.json
 
 # OS files
 .DS_Store

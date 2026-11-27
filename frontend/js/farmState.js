@@ -10,7 +10,7 @@ const FarmState = (function () {
   const listeners = [];
 
   const defaultState = {
-    farm_id: "FARM-TN-001",
+    farm_id: null,
     location: {
       latitude: null,
       longitude: null,
@@ -28,19 +28,19 @@ const FarmState = (function () {
       location_revision: 1,
     },
     crop: {
-      farm_id: "FARM-TN-001",
-      name: "Rice (Paddy)",
-      variety: "IR64",
-      area: 5,
-      area_acres: 5,
-      growthStage: "Flowering Stage",
-      growth_stage: "Flowering Stage",
-      plantingDate: "2024-07-15",
-      planting_date: "2024-07-15",
-      irrigationMethod: "Alternate Wetting and Drying (AWD)",
-      irrigation_method: "Alternate Wetting and Drying (AWD)",
-      soilType: "Clay Loam",
-      soil_type: "Clay Loam",
+      farm_id: null,
+      name: null,
+      variety: null,
+      area: null,
+      area_acres: null,
+      growthStage: null,
+      growth_stage: null,
+      plantingDate: null,
+      planting_date: null,
+      irrigationMethod: null,
+      irrigation_method: null,
+      soilType: null,
+      soil_type: null,
     },
     weather: {
       temperature: null,
@@ -99,9 +99,10 @@ const FarmState = (function () {
       error: null,
     },
     prediction: {
-      water_stress: "UNAVAILABLE",
+      water_stress: "NOT EVALUATED",
       water_stress_score: null,
-      disease_risk: "UNAVAILABLE",
+      disease_risk: "NOT EVALUATED",
+      assessment_status: "not_evaluated",
       yield_potential: "Unavailable",
       confidence:
         "Rule-based biophysical risk assessment (ICAR agronomic thresholds)",
@@ -247,6 +248,7 @@ const FarmState = (function () {
     if (cropStage && !result.crop.growth_stage) {
       result.crop.growth_stage = cropStage;
       result.crop.growthStage = cropStage;
+    }
     return result;
   }
 
@@ -269,7 +271,7 @@ const FarmState = (function () {
     return item && typeof item === "object" && !Array.isArray(item);
   }
 
-  function saveToStorage() {
+  function saveToStorage(syncBackend = false) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       // Sync legacy and individual storage keys
@@ -327,12 +329,12 @@ const FarmState = (function () {
         );
       }
 
-      // Sync backend farm context
-      if (state.location.latitude && state.location.longitude) {
+      // Sync backend farm context only on explicit user mutation
+      if (syncBackend && state.location.latitude && state.location.longitude) {
         apiFetch("/api/farm-context", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ farm_context: state }),
+          body: JSON.stringify({ farm_id: state.farm_db_id || state.farm_id, farm_context: state }),
         }).catch(() => {});
       }
     } catch (e) {
@@ -499,12 +501,28 @@ const FarmState = (function () {
 
     setFromBackend: function (context) {
       if (!context || typeof context !== "object") return this.get();
+      const incomingFarmId = context.farm_id || null;
+      const farmChanged = Boolean(incomingFarmId && state.farm_id && incomingFarmId !== state.farm_id);
+
+      if (farmChanged) {
+        // Hard-reset stale telemetry when switching between farms
+        state = JSON.parse(JSON.stringify(defaultState));
+      }
+
+      if (incomingFarmId) {
+        state.farm_id = incomingFarmId;
+        state.crop.farm_id = incomingFarmId;
+      }
+      if (context.farm_db_id !== undefined) state.farm_db_id = context.farm_db_id;
+      if (context.farm_name !== undefined) state.farm_name = context.farm_name;
+
       const backendLoc = context.location || {};
       const backendRev = Number(backendLoc.location_revision || context.location_revision || 0);
       const currentLocRev = Number(state.location?.location_revision || currentRevision || 0);
 
       // Do NOT let stale backend coordinates overwrite active local coordinates if local has higher revision
       const shouldUpdateLocation = (
+        farmChanged ||
         state.location.latitude === null ||
         state.location.longitude === null ||
         backendRev >= currentLocRev
@@ -518,29 +536,38 @@ const FarmState = (function () {
       }
 
       if (context.crop) {
-        state.crop = deepMerge(state.crop, context.crop);
-        state.crop.area = context.crop.area_acres ?? state.crop.area;
+        state.crop = deepMerge(JSON.parse(JSON.stringify(defaultState.crop)), context.crop);
+        state.crop.farm_id = state.farm_id;
+        state.crop.area = context.crop.area_acres ?? context.crop.area ?? null;
         state.crop.growthStage =
-          context.crop.growth_stage ?? state.crop.growthStage;
+          context.crop.growth_stage ?? context.crop.growthStage ?? null;
         state.crop.plantingDate =
-          context.crop.planting_date ?? state.crop.plantingDate;
+          context.crop.planting_date ?? context.crop.plantingDate ?? null;
       }
 
-      if (context.weather && shouldUpdateLocation) {
-        state.weather = deepMerge(state.weather, context.weather);
+      if (context.weather && Object.keys(context.weather).length > 0 && shouldUpdateLocation) {
+        state.weather = deepMerge(JSON.parse(JSON.stringify(defaultState.weather)), context.weather);
+        if (state.weather.temperature !== null) state.weather.status = "live";
       }
-      if (context.soil && shouldUpdateLocation) {
-        state.soil = deepMerge(state.soil, context.soil);
+      if (context.soil && Object.keys(context.soil).length > 0 && shouldUpdateLocation) {
+        state.soil = deepMerge(JSON.parse(JSON.stringify(defaultState.soil)), context.soil);
+        if (state.soil.ph !== null || state.soil.moisture !== null) state.soil.status = "live";
       }
-      if (context.satellite && shouldUpdateLocation) {
-        state.satellite = deepMerge(state.satellite, context.satellite);
+      if (context.satellite && Object.keys(context.satellite).length > 0 && shouldUpdateLocation) {
+        state.satellite = deepMerge(JSON.parse(JSON.stringify(defaultState.satellite)), context.satellite);
+        if (state.satellite.ndvi !== null) state.satellite.status = "live";
+      }
+      if (context.disease_observation) {
+        state.disease_observation = deepMerge(JSON.parse(JSON.stringify(defaultState.disease_observation)), context.disease_observation);
+      } else if (farmChanged) {
+        state.disease_observation = JSON.parse(JSON.stringify(defaultState.disease_observation));
       }
       if (context.prediction && shouldUpdateLocation) {
         state.prediction = deepMerge(state.prediction, context.prediction);
       }
 
       evaluateBiophysicalStress();
-      saveToStorage();
+      saveToStorage(false);
       notifyListeners();
       return this.get();
     },
@@ -548,7 +575,7 @@ const FarmState = (function () {
     set: function (partial) {
       state = deepMerge(state, partial);
       evaluateBiophysicalStress();
-      saveToStorage();
+      saveToStorage(false);
       return this.get();
     },
 
@@ -599,7 +626,7 @@ const FarmState = (function () {
         state.crop.soilType = stype;
       }
       evaluateBiophysicalStress();
-      saveToStorage();
+      saveToStorage(true);
       return this.get();
     },
 
@@ -707,10 +734,11 @@ const FarmState = (function () {
       state.satellite.vegetationStatus = null;
       state.satellite.vegetation_status = null;
 
-      state.prediction.water_stress = "EVALUATING";
+      state.prediction.water_stress = "PROCESSING";
       state.prediction.water_stress_score = null;
-      state.prediction.disease_risk = "EVALUATING";
-      state.prediction.yield_potential = "Evaluating...";
+      state.prediction.disease_risk = "PROCESSING";
+      state.prediction.assessment_status = "processing";
+      state.prediction.yield_potential = "Unavailable";
       state.prediction.factors = [];
 
       // Invalidate API cache before network calls
@@ -1094,12 +1122,12 @@ const FarmState = (function () {
 
       return {
         location: {
-          label: "Farm Location",
-          status: hasCoords ? "Coordinates Configured" : "Unavailable",
+          label: "Location (Optional)",
+          status: hasCoords ? "Location Selected" : "Optional (Not Set)",
           source:
-            state.location.source || (hasCoords ? "Farm Coordinates" : "Unset"),
-          icon: hasCoords ? "check-circle" : "times-circle",
-          badgeClass: hasCoords ? "bg-success" : "bg-danger",
+            state.location.source || (hasCoords ? "Selected Coordinates" : "Optional"),
+          icon: hasCoords ? "check-circle" : "map-marker-alt",
+          badgeClass: hasCoords ? "bg-success" : "bg-secondary",
         },
         weather: {
           label: "Live Weather",
@@ -1107,10 +1135,10 @@ const FarmState = (function () {
             ? "Live API Data"
             : state.weather.status === "loading"
               ? "Syncing..."
-              : "Unavailable",
+              : hasCoords ? "Unavailable" : "Requires Location",
           source: "OpenWeather API",
-          icon: isWeatherLive ? "check-circle" : "exclamation-triangle",
-          badgeClass: isWeatherLive ? "bg-success" : "bg-warning text-dark",
+          icon: isWeatherLive ? "check-circle" : "info-circle",
+          badgeClass: isWeatherLive ? "bg-success" : (hasCoords ? "bg-warning text-dark" : "bg-secondary"),
         },
         soil: {
           label: "Soil Intelligence",
@@ -1118,10 +1146,10 @@ const FarmState = (function () {
             ? "Gridded Soil Profile"
             : state.soil.status === "loading"
               ? "Syncing..."
-              : "Unavailable",
+              : hasCoords ? "Unavailable" : "Requires Location",
           source: "ISRIC SoilGrids 2.0",
-          icon: isSoilLive ? "check-circle" : "exclamation-triangle",
-          badgeClass: isSoilLive ? "bg-success" : "bg-warning text-dark",
+          icon: isSoilLive ? "check-circle" : "info-circle",
+          badgeClass: isSoilLive ? "bg-success" : (hasCoords ? "bg-warning text-dark" : "bg-secondary"),
         },
         satellite: {
           label: "Satellite Multispectral",
@@ -1129,10 +1157,10 @@ const FarmState = (function () {
             ? "Latest Observation"
             : state.satellite.status === "loading"
               ? "Syncing..."
-              : "Unavailable",
+              : hasCoords ? "Unavailable" : "Requires Location",
           source: "Sentinel-2 Level-2A",
-          icon: isSatLive ? "check-circle" : "exclamation-triangle",
-          badgeClass: isSatLive ? "bg-success" : "bg-warning text-dark",
+          icon: isSatLive ? "check-circle" : "info-circle",
+          badgeClass: isSatLive ? "bg-success" : (hasCoords ? "bg-warning text-dark" : "bg-secondary"),
         },
         crop: {
           label: "Crop Profile",
@@ -1196,17 +1224,65 @@ const FarmState = (function () {
         ),
         is_low_confidence: Boolean(obs.is_low_confidence),
         top_predictions: obs.top_predictions || [],
+        image_metadata: obs.image_metadata || null,
         timestamp: obs.timestamp || new Date().toISOString(),
         model_name: obs.model_name || "rice_disease_mobilenet_v2",
+        model_version: obs.model_version || null,
         source: "Image Model Observation",
       };
-      saveToStorage();
+      saveToStorage(false);
       notifyListeners();
       return state.disease_observation;
     },
 
     getDiseaseObservation: function () {
       return state.disease_observation || null;
+    },
+
+    clearLocalCaches: function () {
+      [
+        STORAGE_KEY,
+        "farmLocation",
+        "farmLatitude",
+        "farmLongitude",
+        "farmLocationName",
+        "agritwin_farmer_profile",
+        "farmCropInfo",
+        "farmCropName",
+        "farmCropVariety",
+        "farmCropStage",
+      ].forEach((k) => {
+        try {
+          localStorage.removeItem(k);
+        } catch (e) {}
+      });
+      state = JSON.parse(JSON.stringify(defaultState));
+      if (typeof window.clearFarmContextCache === "function") {
+        window.clearFarmContextCache();
+      }
+    },
+
+    switchFarm: async function (farmId) {
+      if (!farmId) return { success: false, error: "Farm ID is required." };
+      try {
+        currentRevision++;
+        const res = await apiFetch(`/api/farms/${encodeURIComponent(farmId)}/select`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          return { success: false, error: data.error || "Unable to switch farm." };
+        }
+        this.clearLocalCaches();
+        await this.syncLiveTelemetry(true, currentRevision);
+        window.dispatchEvent(new CustomEvent("agritwin:farmChanged", { detail: data.farm }));
+        window.dispatchEvent(new CustomEvent("agritwin:locationChanged", { detail: state.location }));
+        window.dispatchEvent(new CustomEvent("farmLocationChanged", { detail: this.get() }));
+        return { success: true, farm: data.farm, state: this.get() };
+      } catch (err) {
+        return { success: false, error: err.message || "Network error switching farm." };
+      }
     },
 
     setBoundary: function (boundary, acreage = null) {

@@ -1,601 +1,367 @@
 // AgriTwin-RAG Dashboard - Main Application Controller
-// Synchronizes Real-Time UI with Centralized FarmState Single Source of Truth
-// Strictly NO mock data, NO invented values, and NO fake fallbacks
+// Synchronizes Real-Time UI with Centralized FarmState, Activity, Risk & System Health
+// Strictly NO mock data, NO invented values, NO fake charts
+
+function formatLocalTimestamp(isoStr) {
+  if (!isoStr) return "Unavailable";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return String(isoStr);
+  return d.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = text == null ? "" : String(text);
+  return div.innerHTML;
+}
 
 function initDashboard() {
-  const user = JSON.parse(localStorage.getItem("currentUser")) || {
-    name: "Farmer Profile",
+  const user = JSON.parse(localStorage.getItem("currentUser") || "null") || {
+    name: "Farmer",
     avatar: "F",
   };
 
-  // Topbar user
+  const heroFarmerName = document.getElementById("heroFarmerName");
+  if (heroFarmerName) heroFarmerName.textContent = user.name || "Farmer";
+
+  const heroCurrentDate = document.getElementById("heroCurrentDate");
+  if (heroCurrentDate) {
+    heroCurrentDate.textContent = new Date().toLocaleDateString("en-IN", {
+      weekday: "short",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  }
+
   const userNameEl = document.getElementById("userName");
   const userAvatarEl = document.getElementById("userAvatar");
   const topbarNameEl = document.getElementById("topbarName");
   const topbarAvatarEl = document.getElementById("topbarAvatar");
+  const initial = (user.avatar || (user.name || "F").charAt(0)).toUpperCase();
 
-  if (userNameEl) userNameEl.textContent = user.name;
-  if (userAvatarEl) userAvatarEl.textContent = user.avatar || user.name.charAt(0).toUpperCase();
-  if (topbarNameEl) topbarNameEl.textContent = user.name;
-  if (topbarAvatarEl) topbarAvatarEl.textContent = user.avatar || user.name.charAt(0).toUpperCase();
+  if (userNameEl) userNameEl.textContent = user.name || "Farmer";
+  if (userAvatarEl) userAvatarEl.textContent = initial;
+  if (topbarNameEl) topbarNameEl.textContent = user.name || "Farmer";
+  if (topbarAvatarEl) topbarAvatarEl.textContent = initial;
 
   setActiveNavigation();
   setupGlobalInteractions();
-  setupFarmProfileModal();
 
-  // Subscribe to FarmState updates
   if (typeof FarmState !== "undefined") {
     FarmState.subscribe(renderDashboardState);
     renderDashboardState(FarmState.get());
+  }
+
+  loadDashboardActivityAndReports();
+  loadDashboardRiskSummary();
+  loadDashboardHealth(false);
+}
+
+async function loadDashboardActivityAndReports() {
+  const countEl = document.getElementById("dashReportsCount");
+  const dateEl = document.getElementById("dashReportsDate");
+  const listEl = document.getElementById("dashActivityList");
+
+  try {
+    if (typeof API === "undefined") return;
+    const [actRes, repRes] = await Promise.all([
+      typeof API.getDashboardActivity === "function" ? API.getDashboardActivity() : Promise.resolve(null),
+      typeof API.getReportsHistory === "function" ? API.getReportsHistory() : Promise.resolve(null),
+    ]);
+
+    const reports = repRes && repRes.success && Array.isArray(repRes.reports) ? repRes.reports : [];
+    const reportsCount = actRes && typeof actRes.reports_count === "number" ? actRes.reports_count : reports.length;
+    const latestReportAt = (actRes && actRes.latest_report_at) || (reports[0] && (reports[0].generated_at || reports[0].created_at));
+
+    if (countEl) countEl.textContent = String(reportsCount);
+    if (dateEl) {
+      dateEl.textContent = latestReportAt
+        ? `Latest report: ${formatLocalTimestamp(latestReportAt)}`
+        : "No chat-generated reports yet";
+    }
+
+    if (listEl) {
+      const items = actRes && actRes.success && Array.isArray(actRes.activities) ? actRes.activities : [];
+      if (items.length === 0) {
+        listEl.innerHTML = `
+          <div class="p-3 bg-light rounded border text-center text-muted">
+            No recent activity recorded yet. Start by asking a question in the
+            <a href="assistant.html" class="text-success fw-semibold text-decoration-none">RAG Assistant</a>
+            or scanning a crop leaf.
+          </div>
+        `;
+      } else {
+        listEl.innerHTML = items.slice(0, 6).map((item) => `
+          <div class="activity-item-row">
+            <div class="d-flex align-items-start gap-2" style="min-width: 0;">
+              <div class="metric-icon-wrap icon-wrap-teal flex-shrink-0" style="width: 30px; height: 30px; font-size: 0.8rem;">
+                <i class="fas ${escapeHtml(item.icon || "fa-check-circle")}"></i>
+              </div>
+              <div style="min-width: 0;">
+                <div class="fw-semibold text-dark text-truncate">${escapeHtml(item.title || item.type)}</div>
+                <div class="text-muted small text-truncate">${escapeHtml(item.type)} • ${escapeHtml(item.description || "")}</div>
+                <div class="text-muted" style="font-size: 0.72rem;">${formatLocalTimestamp(item.timestamp)}</div>
+              </div>
+            </div>
+            <a href="${escapeHtml(item.url || "dashboard.html")}" class="btn btn-sm btn-outline-success flex-shrink-0">Open</a>
+          </div>
+        `).join("");
+      }
+    }
+  } catch (err) {
+    if (listEl) {
+      listEl.innerHTML = `<div class="text-muted small">Unable to load activity log.</div>`;
+    }
+  }
+}
+
+async function loadDashboardRiskSummary() {
+  const badgeEl = document.getElementById("dashRiskStatusBadge");
+  const bodyEl = document.getElementById("dashRiskBody");
+  const tsEl = document.getElementById("dashRiskTimestamp");
+  if (!bodyEl) return;
+
+  try {
+    const res = typeof API !== "undefined" && typeof API.getLatestRiskAssessment === "function"
+      ? await API.getLatestRiskAssessment()
+      : null;
+
+    if (!res || !res.success || !res.evaluated) {
+      if (badgeEl) {
+        badgeEl.className = "badge bg-secondary-subtle text-secondary border small";
+        badgeEl.textContent = "Assessment not available";
+      }
+      if (tsEl) tsEl.textContent = "Timestamp: Unavailable";
+      bodyEl.innerHTML = `
+        <div class="p-3 bg-light rounded border">
+          <div class="fw-semibold text-dark mb-1">Assessment not available</div>
+          <p class="mb-0 text-muted small">
+            No risk assessment has been completed yet. Select a location and run a biophysical assessment to evaluate irrigation, crop stress, and disease risk.
+          </p>
+        </div>
+      `;
+      return;
+    }
+
+    const r = res.risks || {};
+    const rr = res.risk_results || {};
+    const overallLvl = (r.overall_farm_risk || "Evaluated").toUpperCase();
+    const overallScore = rr.overall_farm_risk?.score;
+
+    if (badgeEl) {
+      const cls = overallLvl.includes("HIGH")
+        ? "bg-danger-subtle text-danger border-danger-subtle"
+        : overallLvl.includes("MODERATE")
+          ? "bg-warning-subtle text-warning border-warning-subtle"
+          : "bg-success-subtle text-success border-success-subtle";
+      badgeEl.className = `badge ${cls} border small`;
+      badgeEl.textContent = overallScore != null ? `${overallLvl} (${overallScore}/100)` : overallLvl;
+    }
+
+    if (tsEl) {
+      tsEl.textContent = `Assessed: ${formatLocalTimestamp(res.assessed_at)}`;
+    }
+
+    const formatCell = (label, level, scoreObj) => {
+      const val = level || "Unavailable";
+      const score = scoreObj && scoreObj.score != null ? ` (${scoreObj.score}/100)` : "";
+      return `
+        <div class="col-6">
+          <div class="p-2 bg-light rounded border h-100">
+            <div class="text-muted" style="font-size: 0.72rem;">${label}</div>
+            <div class="fw-bold text-dark text-truncate">${escapeHtml(val)}${escapeHtml(score)}</div>
+          </div>
+        </div>
+      `;
+    };
+
+    const factors = Array.isArray(res.factors) ? res.factors : [];
+    const factorsHtml = factors.length > 0
+      ? `<div class="mt-2 small text-muted"><strong>Contributing factors:</strong> ${factors.slice(0, 2).map((f) => escapeHtml(f.name || f.factor || f.rule || "")).filter(Boolean).join("; ")}</div>`
+      : "";
+
+    bodyEl.innerHTML = `
+      <div class="row g-2">
+        ${formatCell("Irrigation Risk", r.irrigation_risk, rr.irrigation_risk)}
+        ${formatCell("Crop Stress Risk", r.crop_stress_risk, rr.crop_stress_risk)}
+        ${formatCell("Disease Risk", r.disease_risk, rr.disease_risk)}
+        ${formatCell("Overall Risk", r.overall_farm_risk, rr.overall_farm_risk)}
+      </div>
+      ${factorsHtml}
+    `;
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="text-muted small">Assessment not available.</div>`;
+  }
+}
+
+async function loadDashboardHealth(forceProbe = false) {
+  const gridEl = document.getElementById("dashHealthGrid");
+  const checkedEl = document.getElementById("dashHealthChecked");
+  if (!gridEl) return;
+  if (forceProbe && checkedEl) checkedEl.textContent = "Probing live services...";
+
+  try {
+    const res = typeof API !== "undefined" && typeof API.getSystemStatus === "function"
+      ? await API.getSystemStatus(forceProbe)
+      : null;
+
+    if (!res || !res.success || !res.integrations) {
+      if (checkedEl) checkedEl.textContent = "Verification failed";
+      gridEl.innerHTML = `<div class="text-danger small">Unable to query backend integration health.</div>`;
+      return;
+    }
+
+    if (checkedEl && res.checked_at) {
+      checkedEl.textContent = `Last checked: ${formatLocalTimestamp(res.checked_at)}`;
+    }
+
+    const services = [
+      { key: "openweather", title: "OpenWeather", icon: "fa-cloud-sun" },
+      { key: "soilgrids", title: "ISRIC SoilGrids", icon: "fa-seedling" },
+      { key: "sentinel2", title: "Sentinel-2", icon: "fa-satellite" },
+      { key: "groq_llm", title: "RAG / LLM Service", icon: "fa-robot" },
+      { key: "disease_model", title: "Crop Disease ML Model", icon: "fa-virus" },
+      { key: "database", title: "Database", icon: "fa-database" },
+    ];
+
+    gridEl.innerHTML = services.map((svc) => {
+      const info = res.integrations[svc.key] || {};
+      const ok = Boolean(info.available === true);
+      const statusLabel = ok ? "Operational" : "Disconnected";
+      const badgeCls = ok
+        ? "bg-success-subtle text-success border-success-subtle"
+        : "bg-danger-subtle text-danger border-danger-subtle";
+      const errText = !ok && info.error ? `<div class="text-danger small mt-1">${escapeHtml(info.error)}</div>` : "";
+      const tsText = formatLocalTimestamp(info.checked_at || res.checked_at);
+
+      return `
+        <div class="health-card">
+          <div class="d-flex justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2 fw-semibold text-dark small text-truncate">
+              <i class="fas ${svc.icon} text-success"></i>
+              <span class="text-truncate">${svc.title}</span>
+            </div>
+            <span class="badge ${badgeCls} border small flex-shrink-0">${statusLabel}</span>
+          </div>
+          <div class="text-muted" style="font-size: 0.74rem;">${escapeHtml(info.source || svc.title)}</div>
+          <div class="text-muted" style="font-size: 0.72rem;">Checked: ${escapeHtml(tsText)}</div>
+          ${errText}
+        </div>
+      `;
+    }).join("");
+  } catch (err) {
+    gridEl.innerHTML = `<div class="text-danger small">Health verification error.</div>`;
   }
 }
 
 function renderDashboardState(state) {
   if (!state) return;
 
-  // 1. Topbar & Header Location
+  const user = JSON.parse(localStorage.getItem("currentUser") || "null");
+  const heroFarmerName = document.getElementById("heroFarmerName");
+  if (heroFarmerName && user?.name) heroFarmerName.textContent = user.name;
+
+  const hasCoords = state.location.latitude !== null && state.location.longitude !== null;
+  const locName = state.location.place_name || (hasCoords ? `${Number(state.location.latitude).toFixed(4)}°, ${Number(state.location.longitude).toFixed(4)}°` : null);
+
   const locationTextEl = document.getElementById("locationText");
-  const farmLocationEl = document.getElementById("farmLocation");
-  const locName = state.location.place_name || (state.location.latitude ? `Farm (${state.location.latitude.toFixed(4)}, ${state.location.longitude.toFixed(4)})` : "Set Farm Location");
+  if (locationTextEl) locationTextEl.textContent = locName || "Location: Optional";
 
-  if (locationTextEl) locationTextEl.textContent = locName;
-  if (farmLocationEl) {
-    const srcLabel = state.location.source ? ` [${state.location.source}]` : "";
-    farmLocationEl.title = `Coordinates: ${state.location.latitude !== null ? state.location.latitude.toFixed(6) : "—"}, ${state.location.longitude !== null ? state.location.longitude.toFixed(6) : "—"}${srcLabel}`;
-  }
-
-  // 2. Hero Section: Farm Intelligence Center
+  const heroLocationPill = document.getElementById("heroLocationPill");
   const heroLocation = document.getElementById("heroLocation");
-  if (heroLocation) {
-    heroLocation.textContent = state.location.place_name || (state.location.latitude ? `${state.location.latitude.toFixed(4)}°, ${state.location.longitude.toFixed(4)}°` : "Location unavailable");
-  }
-
-  const heroFarmId = document.getElementById("heroFarmId");
-  if (heroFarmId) {
-    heroFarmId.textContent = state.farm_id || state.crop.farm_id || "Not set";
-  }
-
-  const heroCrop = document.getElementById("heroCrop");
-  if (heroCrop) {
-    heroCrop.textContent = state.crop.name || "Not configured";
-  }
-
-  const heroVariety = document.getElementById("heroVariety");
-  if (heroVariety) {
-    heroVariety.textContent = state.crop.variety || "Not configured";
-  }
-
-  const heroArea = document.getElementById("heroArea");
-  if (heroArea) {
-    const areaVal = state.crop.area || state.crop.area_acres;
-    heroArea.textContent = areaVal ? `${areaVal} Acres (${(areaVal * 0.4047).toFixed(2)} ha)` : "Not configured";
-  }
-
-  const heroGrowthStage = document.getElementById("heroGrowthStage");
-  if (heroGrowthStage) {
-    heroGrowthStage.textContent = state.crop.growth_stage || state.crop.growthStage || "Not configured";
+  if (heroLocationPill && heroLocation) {
+    if (hasCoords && locName) {
+      heroLocationPill.classList.remove("d-none");
+      heroLocation.textContent = locName;
+    } else {
+      heroLocationPill.classList.add("d-none");
+    }
   }
 
   const heroLastUpdated = document.getElementById("heroLastUpdated");
   if (heroLastUpdated) {
-    if (state.lastUpdated) {
-      heroLastUpdated.textContent = `Last updated: ${state.lastUpdated}`;
-    } else if (state.last_synced) {
-      heroLastUpdated.textContent = `Last updated: ${new Date(state.last_synced).toLocaleTimeString()}`;
-    } else {
-      heroLastUpdated.textContent = "Last updated: Pending sync";
-    }
+    heroLastUpdated.textContent = state.last_synced
+      ? `Synced: ${formatLocalTimestamp(state.last_synced)}`
+      : hasCoords ? "Ready to sync" : "Direct Workspace Mode";
   }
-
-  const heroStressRisk = document.getElementById("heroStressRisk");
-  const heroStressPill = document.getElementById("heroStressPill");
-  if (heroStressRisk) {
-    const risk = state.prediction.water_stress || "UNAVAILABLE";
-    heroStressRisk.textContent = risk;
-    if (heroStressPill) {
-      if (risk === "HIGH RISK") {
-        heroStressPill.className = "hero-info-pill highlight-pill bg-danger-subtle text-danger border border-danger-subtle";
-      } else if (risk === "MODERATE RISK") {
-        heroStressPill.className = "hero-info-pill highlight-pill bg-warning-subtle text-dark border border-warning-subtle";
-      } else if (risk === "LOW RISK") {
-        heroStressPill.className = "hero-info-pill highlight-pill";
-      } else {
-        heroStressPill.className = "hero-info-pill bg-secondary-subtle text-muted border";
-      }
-    }
-  }
-
-  // 3. 5 Live Telemetry Cards
 
   // Card 1: Current Weather
   const weatherTemp = document.getElementById("weatherTemp");
-  if (weatherTemp) {
-    weatherTemp.textContent = state.weather.temperature !== null ? Number(state.weather.temperature).toFixed(1) : "--";
-  }
-  const weatherFeels = document.getElementById("weatherFeels");
-  if (weatherFeels) {
-    weatherFeels.textContent = state.weather.feelsLike !== null ? Number(state.weather.feelsLike).toFixed(1) : "--";
-  }
-  const weatherHumidity = document.getElementById("weatherHumidity");
-  if (weatherHumidity) {
-    weatherHumidity.textContent = state.weather.humidity !== null ? state.weather.humidity : "--";
-  }
-  const weatherRainfall = document.getElementById("weatherRainfall");
-  if (weatherRainfall) {
-    weatherRainfall.textContent = state.weather.rainfall !== null ? state.weather.rainfall : "--";
-  }
-  const weatherWind = document.getElementById("weatherWind");
-  if (weatherWind) {
-    weatherWind.textContent = state.weather.windSpeed !== null ? state.weather.windSpeed : "--";
-  }
   const weatherCondition = document.getElementById("weatherCondition");
+  const weatherHumidity = document.getElementById("weatherHumidity");
+  const weatherRainfall = document.getElementById("weatherRainfall");
+  const weatherTimestamp = document.getElementById("weatherTimestamp");
+  const weatherSource = document.getElementById("weatherSource");
+
+  const hasTemp = state.weather.temperature !== null && state.weather.temperature !== undefined;
+  if (weatherTemp) weatherTemp.textContent = hasTemp ? Number(state.weather.temperature).toFixed(1) : "--";
   if (weatherCondition) {
-    if (state.weather.status === "loading") {
-      weatherCondition.innerHTML = '<i class="fas fa-spinner fa-spin text-warning me-1"></i> Syncing live weather...';
-    } else if (state.weather.temperature !== null) {
-      weatherCondition.textContent = state.weather.condition || state.weather.description || "Live Conditions";
-    } else {
-      weatherCondition.textContent = "Weather data unavailable";
-    }
+    weatherCondition.textContent = state.weather.condition || (hasCoords ? "Data unavailable" : "Data unavailable (select a location)");
+  }
+  if (weatherHumidity) {
+    weatherHumidity.textContent = state.weather.humidity !== null && state.weather.humidity !== undefined ? `${state.weather.humidity}%` : "--";
+  }
+  if (weatherRainfall) {
+    weatherRainfall.textContent = state.weather.rainfall !== null && state.weather.rainfall !== undefined ? `${Number(state.weather.rainfall).toFixed(1)} mm` : "0.0 mm";
+  }
+  if (weatherSource) weatherSource.textContent = state.weather.source || "OpenWeather";
+  if (weatherTimestamp) {
+    weatherTimestamp.textContent = `Last updated: ${formatLocalTimestamp(state.weather.timestamp)}`;
   }
 
   // Card 2: Soil Condition
   const soilMoisture = document.getElementById("soilMoisture");
-  if (soilMoisture) {
-    soilMoisture.textContent = state.soil.moisture !== null ? Number(state.soil.moisture).toFixed(1) : "--";
-  }
-  const soilTexture = document.getElementById("soilTexture");
-  if (soilTexture) {
-    if (state.soil.status === "loading") {
-      soilTexture.textContent = "Retrieving SoilGrids...";
-    } else {
-      soilTexture.textContent = state.soil.texture || "Unavailable";
-    }
-  }
   const soilPh = document.getElementById("soilPh");
-  if (soilPh) {
-    soilPh.textContent = state.soil.ph !== null ? Number(state.soil.ph).toFixed(1) : "--";
-  }
+  const soilTexture = document.getElementById("soilTexture");
   const soilOrganicCarbon = document.getElementById("soilOrganicCarbon");
+  const soilSource = document.getElementById("soilSource");
+  const soilTimestamp = document.getElementById("soilTimestamp");
+
+  const hasMoist = state.soil.moisture !== null && state.soil.moisture !== undefined;
+  if (soilMoisture) soilMoisture.textContent = hasMoist ? Number(state.soil.moisture).toFixed(1) : "--";
+  if (soilPh) soilPh.textContent = state.soil.ph !== null && state.soil.ph !== undefined ? Number(state.soil.ph).toFixed(2) : "--";
+  if (soilTexture) soilTexture.textContent = state.soil.texture || (hasCoords ? "Data unavailable" : "Data unavailable (select a location)");
   if (soilOrganicCarbon) {
-    soilOrganicCarbon.textContent = state.soil.organicCarbon !== null ? Number(state.soil.organicCarbon).toFixed(1) : "--";
+    soilOrganicCarbon.textContent = state.soil.organicCarbon !== null && state.soil.organicCarbon !== undefined ? `${Number(state.soil.organicCarbon).toFixed(1)} g/kg` : "--";
   }
-  const soilBulkDensity = document.getElementById("soilBulkDensity");
-  if (soilBulkDensity) {
-    soilBulkDensity.textContent = state.soil.bulkDensity !== null ? Number(state.soil.bulkDensity).toFixed(2) : "--";
-  }
-  const soilCec = document.getElementById("soilCec");
-  if (soilCec) {
-    soilCec.textContent = state.soil.cec !== null ? Number(state.soil.cec).toFixed(1) : "--";
+  if (soilSource) soilSource.textContent = state.soil.source || "ISRIC SoilGrids 2.0";
+  if (soilTimestamp) {
+    soilTimestamp.textContent = `Retrieved: ${formatLocalTimestamp(state.soil.timestamp)}`;
   }
 
   // Card 3: Satellite Vegetation
   const satNdviVal = document.getElementById("satNdviVal");
-  if (satNdviVal) {
-    satNdviVal.textContent = state.satellite.ndvi !== null ? Number(state.satellite.ndvi).toFixed(4) : "--";
-  }
   const satVegStatus = document.getElementById("satVegStatus");
-  if (satVegStatus) {
-    if (state.satellite.status === "loading") {
-      satVegStatus.innerHTML = '<i class="fas fa-spinner fa-spin text-primary me-1"></i> Sampling Sentinel-2...';
-    } else if (state.satellite.ndvi !== null) {
-      satVegStatus.textContent = state.satellite.vegetationStatus || "Active Vegetation Signal";
-    } else {
-      satVegStatus.textContent = "Satellite data unavailable";
-    }
-  }
   const satAcqDate = document.getElementById("satAcqDate");
-  if (satAcqDate) {
-    if (state.satellite.acquisitionDate) {
-      satAcqDate.textContent = `Latest satellite observation: ${state.satellite.acquisitionDate}`;
-    } else if (state.satellite.status === "loading") {
-      satAcqDate.textContent = "Latest satellite observation: Searching...";
-    } else {
-      satAcqDate.textContent = "Latest satellite observation: Unavailable";
-    }
-  }
   const satCloudCover = document.getElementById("satCloudCover");
+  const satSource = document.getElementById("satSource");
+
+  const hasNdvi = state.satellite.ndvi !== null && state.satellite.ndvi !== undefined;
+  if (satNdviVal) satNdviVal.textContent = hasNdvi ? Number(state.satellite.ndvi).toFixed(3) : "--";
+  if (satVegStatus) {
+    satVegStatus.textContent = state.satellite.vegetationStatus || (hasCoords ? "Data unavailable" : "Data unavailable (select a location)");
+  }
+  if (satAcqDate) {
+    satAcqDate.textContent = state.satellite.acquisitionDate
+      ? `Observation date: ${state.satellite.acquisitionDate}`
+      : "Observation date: Unavailable";
+  }
   if (satCloudCover) {
-    satCloudCover.textContent = state.satellite.cloudCover !== null ? Number(state.satellite.cloudCover).toFixed(1) : "--";
+    satCloudCover.textContent = state.satellite.cloudCover !== null && state.satellite.cloudCover !== undefined ? `${Number(state.satellite.cloudCover).toFixed(1)}%` : "--";
   }
-
-  // Card 4: Crop Profile
-  const cropProfileName = document.getElementById("cropProfileName");
-  if (cropProfileName) {
-    cropProfileName.textContent = state.crop.name || "Not set";
-  }
-  const cropProfileVariety = document.getElementById("cropProfileVariety");
-  if (cropProfileVariety) {
-    cropProfileVariety.textContent = state.crop.variety || "Not set";
-  }
-  const cropProfileStage = document.getElementById("cropProfileStage");
-  if (cropProfileStage) {
-    cropProfileStage.textContent = state.crop.growth_stage || state.crop.growthStage || "Not set";
-  }
-  const cropProfileArea = document.getElementById("cropProfileArea");
-  if (cropProfileArea) {
-    const a = state.crop.area || state.crop.area_acres;
-    cropProfileArea.textContent = a !== null && a !== undefined ? a : "--";
-  }
-  const cropProfileIrrigation = document.getElementById("cropProfileIrrigation");
-  if (cropProfileIrrigation) {
-    cropProfileIrrigation.textContent = state.crop.irrigation_method || state.crop.irrigationMethod || "--";
-  }
-
-  // Card 5: Farm Data Status
-  const statusGps = document.getElementById("statusGps");
-  if (statusGps) {
-    const hasGps = state.location.latitude !== null && state.location.longitude !== null;
-    statusGps.className = hasGps ? "badge bg-success" : "badge bg-danger";
-    statusGps.textContent = hasGps ? `Locked (${state.location.source || "GPS"})` : "Unavailable";
-  }
-  const statusWeather = document.getElementById("statusWeather");
-  if (statusWeather) {
-    if (state.weather.status === "live") {
-      statusWeather.className = "badge bg-success";
-      statusWeather.textContent = "Live (OpenWeather)";
-    } else if (state.weather.status === "loading") {
-      statusWeather.className = "badge bg-warning text-dark";
-      statusWeather.textContent = "Syncing...";
-    } else {
-      statusWeather.className = "badge bg-danger";
-      statusWeather.textContent = "Unavailable";
-    }
-  }
-  const statusSoil = document.getElementById("statusSoil");
-  if (statusSoil) {
-    if (state.soil.status === "live") {
-      statusSoil.className = "badge bg-success";
-      statusSoil.textContent = "Retrieved (ISRIC SoilGrids)";
-    } else if (state.soil.status === "loading") {
-      statusSoil.className = "badge bg-warning text-dark";
-      statusSoil.textContent = "Syncing...";
-    } else {
-      statusSoil.className = "badge bg-danger";
-      statusSoil.textContent = "Unavailable";
-    }
-  }
-  const statusSatellite = document.getElementById("statusSatellite");
-  if (statusSatellite) {
-    if (state.satellite.status === "live") {
-      statusSatellite.className = "badge bg-success";
-      statusSatellite.textContent = "Latest Observation (Sentinel-2)";
-    } else if (state.satellite.status === "loading") {
-      statusSatellite.className = "badge bg-warning text-dark";
-      statusSatellite.textContent = "Syncing...";
-    } else {
-      statusSatellite.className = "badge bg-danger";
-      statusSatellite.textContent = "Unavailable";
-    }
-  }
-
-  // 4. Digital Twin Pipeline Nodes
-  const twinLocation = document.getElementById("twinLocation");
-  if (twinLocation) {
-    twinLocation.textContent = state.location.locality || state.location.place_name || "Unavailable";
-  }
-  const twinCoords = document.getElementById("twinCoords");
-  if (twinCoords) {
-    twinCoords.textContent = state.location.latitude !== null ? `${state.location.latitude.toFixed(4)}°, ${state.location.longitude.toFixed(4)}°` : "No GPS";
-  }
-  const twinWeather = document.getElementById("twinWeather");
-  if (twinWeather) {
-    twinWeather.textContent = state.weather.temperature !== null ? `${Number(state.weather.temperature).toFixed(1)}°C, ${state.weather.humidity}%` : "Weather unavailable";
-  }
-  const twinWeatherSub = document.getElementById("twinWeatherSub");
-  if (twinWeatherSub) {
-    twinWeatherSub.textContent = state.weather.condition || "No telemetry";
-  }
-  const twinSoil = document.getElementById("twinSoil");
-  if (twinSoil) {
-    twinSoil.textContent = state.soil.ph !== null ? `pH ${Number(state.soil.ph).toFixed(1)} • ${state.soil.texture || "Soil"}` : "Soil unavailable";
-  }
-  const twinSoilSub = document.getElementById("twinSoilSub");
-  if (twinSoilSub) {
-    twinSoilSub.textContent = state.soil.moisture !== null ? `${Number(state.soil.moisture).toFixed(1)}% Moisture` : "No telemetry";
-  }
-  const twinSatellite = document.getElementById("twinSatellite");
-  if (twinSatellite) {
-    twinSatellite.textContent = state.satellite.ndvi !== null ? `NDVI ${Number(state.satellite.ndvi).toFixed(2)}` : "Satellite unavailable";
-  }
-  const twinSatelliteSub = document.getElementById("twinSatelliteSub");
-  if (twinSatelliteSub) {
-    twinSatelliteSub.textContent = state.satellite.acquisitionDate ? `Pass: ${state.satellite.acquisitionDate}` : "No pass data";
-  }
-  const twinCrop = document.getElementById("twinCrop");
-  if (twinCrop) {
-    twinCrop.textContent = state.crop.name ? `${state.crop.name} (${state.crop.variety || "Var"})` : "Not configured";
-  }
-  const twinCropSub = document.getElementById("twinCropSub");
-  if (twinCropSub) {
-    const a = state.crop.area || state.crop.area_acres;
-    twinCropSub.textContent = a ? `${a} Acres` : "Area unset";
-  }
-  const twinStage = document.getElementById("twinStage");
-  if (twinStage) {
-    twinStage.textContent = state.crop.growth_stage || state.crop.growthStage || "Not configured";
-  }
-  const twinStageSub = document.getElementById("twinStageSub");
-  if (twinStageSub) {
-    twinStageSub.textContent = state.crop.irrigation_method || "Irrigation unset";
-  }
-
-  // 4b. Disease Observation Node & Dashboard Card
-  const dashDiseaseLatest = document.getElementById("dashDiseaseLatest");
-  const dashDiseaseConfidence = document.getElementById("dashDiseaseConfidence");
-  const dashDiseaseTime = document.getElementById("dashDiseaseTime");
-  const twinDisease = document.getElementById("twinDisease");
-  const twinDiseaseSub = document.getElementById("twinDiseaseSub");
-
-  const diseaseObs = state.disease_observation;
-  if (diseaseObs && diseaseObs.disease) {
-    if (dashDiseaseLatest) {
-      dashDiseaseLatest.textContent = diseaseObs.is_healthy ? "Healthy Crop Leaf" : `Rice ${diseaseObs.disease}`;
-      dashDiseaseLatest.className = diseaseObs.is_healthy ? "small fw-bold text-success" : "small fw-bold text-danger";
-    }
-    if (dashDiseaseConfidence) {
-      dashDiseaseConfidence.textContent = `${diseaseObs.confidence_percentage || (diseaseObs.confidence ? (diseaseObs.confidence * 100).toFixed(1) : "--")}%`;
-    }
-    if (dashDiseaseTime) {
-      dashDiseaseTime.textContent = diseaseObs.timestamp ? new Date(diseaseObs.timestamp).toLocaleDateString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "Recently";
-    }
-    if (twinDisease) {
-      twinDisease.textContent = diseaseObs.is_healthy ? "Healthy (Model)" : `Rice ${diseaseObs.disease}`;
-      twinDisease.className = diseaseObs.is_healthy ? "fw-bold text-truncate small text-success" : "fw-bold text-truncate small text-danger";
-    }
-    if (twinDiseaseSub) {
-      twinDiseaseSub.textContent = `Model Conf: ${diseaseObs.confidence_percentage || (diseaseObs.confidence ? (diseaseObs.confidence * 100).toFixed(1) : "--")}%`;
-    }
-  } else {
-    if (dashDiseaseLatest) {
-      dashDiseaseLatest.textContent = "No recent disease analysis";
-      dashDiseaseLatest.className = "small text-muted";
-    }
-    if (dashDiseaseConfidence) {
-      dashDiseaseConfidence.textContent = "--";
-    }
-    if (dashDiseaseTime) {
-      dashDiseaseTime.textContent = "Not evaluated";
-    }
-    if (twinDisease) {
-      twinDisease.textContent = "No observation";
-      twinDisease.className = "fw-bold text-truncate small text-muted";
-    }
-    if (twinDiseaseSub) {
-      twinDiseaseSub.textContent = "Image Model Observation";
-    }
-  }
-
-  // 5. Agronomic Risk Assessment & Alert Container
-  const stressBadge = document.getElementById("stressBadge");
-  const alertTitle = document.getElementById("alertTitle");
-  const alertSeverity = document.getElementById("alertSeverity");
-  const alertDescription = document.getElementById("alertDescription");
-  const alertActionText = document.getElementById("alertActionText");
-
-  if (state.prediction.water_stress_score !== null && state.prediction.water_stress !== "UNAVAILABLE") {
-    if (stressBadge) {
-      stressBadge.className = state.prediction.water_stress === "HIGH RISK" ? "badge bg-danger" : state.prediction.water_stress === "MODERATE RISK" ? "badge bg-warning text-dark" : "badge bg-success";
-      stressBadge.textContent = state.prediction.water_stress;
-    }
-    if (alertTitle) {
-      alertTitle.innerHTML = state.prediction.water_stress === "HIGH RISK" ? '<i class="fas fa-exclamation-triangle text-danger me-1"></i> High Water Stress Alert' : '<i class="fas fa-check-circle text-success me-1"></i> Biophysical Balance';
-    }
-    if (alertSeverity) {
-      alertSeverity.className = state.prediction.water_stress === "HIGH RISK" ? "badge bg-danger-subtle text-danger border" : "badge bg-success-subtle text-success border";
-      alertSeverity.textContent = `Stress Score: ${state.prediction.water_stress_score}/100`;
-    }
-    if (alertDescription) {
-      const topFactor = state.prediction.factors && state.prediction.factors.length > 0 ? state.prediction.factors[0] : null;
-      if (topFactor) {
-        alertDescription.textContent = `${topFactor.name}: ${topFactor.value}. ${topFactor.agronomic_rule}`;
-      } else {
-        alertDescription.textContent = `Telemetry is consistent with normal growth for ${state.crop.name || "crop"} during ${state.crop.growth_stage || "current stage"}.`;
-      }
-    }
-    if (alertActionText) {
-      if (state.prediction.water_stress === "HIGH RISK") {
-        alertActionText.textContent = "Controlled irrigation recommended within 3–4 hours to prevent transpirational stress.";
-      } else if (state.prediction.water_stress === "MODERATE RISK") {
-        alertActionText.textContent = "Monitor root-zone moisture level and schedule next irrigation round.";
-      } else {
-        alertActionText.textContent = "Adequate moisture level. Continue regular field monitoring.";
-      }
-    }
-  } else {
-    if (stressBadge) {
-      stressBadge.className = "badge bg-secondary";
-      stressBadge.textContent = "Unavailable";
-    }
-    if (alertTitle) {
-      alertTitle.innerHTML = '<i class="fas fa-info-circle text-muted me-1"></i> Farm Risk Assessment Pending';
-    }
-    if (alertSeverity) {
-      alertSeverity.className = "badge bg-light text-dark border";
-      alertSeverity.textContent = "Awaiting Live Data";
-    }
-    if (alertDescription) {
-      alertDescription.textContent = "Please ensure farm GPS coordinates are configured to calculate biophysical risk.";
-    }
-    if (alertActionText) {
-      alertActionText.textContent = "Click 'Refresh Farm Data' or 'Update Farm GPS' to fetch observations.";
-    }
-  }
-
-  // 6. AI Farm Insight (Measured Data + ICAR Knowledge + AI Interpretation)
-  const aiMeasuredData = document.getElementById("aiMeasuredData");
-  const aiRetrievedKnowledge = document.getElementById("aiRetrievedKnowledge");
-  const aiInterpretationText = document.getElementById("aiInterpretationText");
-
-  const tStr = state.weather.temperature !== null ? `${Number(state.weather.temperature).toFixed(1)}°C` : "Unavailable";
-  const hStr = state.weather.humidity !== null ? `${state.weather.humidity}%` : "Unavailable";
-  const rStr = state.weather.rainfall !== null ? `${state.weather.rainfall} mm` : "Unavailable";
-  const mStr = state.soil.moisture !== null ? `${Number(state.soil.moisture).toFixed(1)}%` : "Unavailable";
-  const nStr = state.satellite.ndvi !== null ? `${Number(state.satellite.ndvi).toFixed(4)}` : "Unavailable";
-  const cStr = state.crop.name || "Not configured";
-  const sStr = state.crop.growth_stage || state.crop.growthStage || "Stage not set";
-
-  if (aiMeasuredData) {
-    aiMeasuredData.textContent = `Temperature: ${tStr} | Humidity: ${hStr} | Rainfall: ${rStr} | Soil Moisture: ${mStr} | NDVI: ${nStr} | Crop: ${cStr} (${sStr})`;
-  }
-
-  if (aiRetrievedKnowledge) {
-    if (state.crop.name) {
-      aiRetrievedKnowledge.textContent = `ICAR package of practices specifies optimal root-zone moisture of 35–45% during ${sStr} for ${cStr} to protect crop yield and canopy photosynthetic vigor.`;
-    } else {
-      aiRetrievedKnowledge.textContent = "ICAR standard guidelines for field crop water demand and nutrient management.";
-    }
-  }
-
-  if (aiInterpretationText) {
-    if (state.location.latitude && state.weather.temperature !== null) {
-      if (state.soil.moisture !== null && state.soil.moisture < 35.0) {
-        aiInterpretationText.textContent = `"Measured root-zone moisture (${mStr}) is below optimal ICAR phenological threshold during ${sStr} with ambient temperature at ${tStr}. Irrigation is advised to maintain canopy vigor."`;
-      } else if (state.soil.moisture !== null) {
-        aiInterpretationText.textContent = `"Measured soil moisture (${mStr}) and canopy vigor (NDVI: ${nStr}) are adequate for ${cStr} during ${sStr}. Continue scheduled field monitoring."`;
-      } else {
-        aiInterpretationText.textContent = `"Live weather observations received (${tStr}, ${hStr}). Connect SoilGrids and Sentinel-2 to obtain complete multidimensional risk analysis."`;
-      }
-    } else {
-      aiInterpretationText.textContent = `"Please configure your farm GPS coordinates and profile to generate personalized, real-data-driven agricultural advisories."`;
-    }
-  }
-
-  // 7. Update Provenance Matrix
-  renderDataQualityWidget();
-
-  // 8. Re-render Charts if initialized
-  if (typeof updateDashboardCharts === "function") {
-    updateDashboardCharts(state);
-  }
-}
-
-function renderDataQualityWidget() {
-  const container = document.getElementById("dataQualityContainer");
-  if (!container || typeof FarmState === "undefined") return;
-
-  const dq = FarmState.getDataQuality();
-  container.innerHTML = `
-    <div class="card p-3 border-0 bg-light-subtle rounded-3 shadow-sm mb-4">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h6 class="fw-bold text-dark mb-0">
-          <i class="fas fa-shield-alt text-success me-2"></i> Data Provenance & Verification Matrix
-        </h6>
-        <span class="badge bg-success-subtle text-success border">Live Verification</span>
-      </div>
-      <div class="row g-2 small">
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="p-2 bg-white rounded border h-100">
-            <div class="text-muted small">Location</div>
-            <div class="fw-bold text-truncate">${dq.location.status}</div>
-            <span class="badge ${dq.location.badgeClass} mt-1 text-truncate d-inline-block max-w-100"><i class="fas fa-${dq.location.icon} me-1"></i>${dq.location.source}</span>
-          </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="p-2 bg-white rounded border h-100">
-            <div class="text-muted small">Weather</div>
-            <div class="fw-bold text-truncate">${dq.weather.status}</div>
-            <span class="badge ${dq.weather.badgeClass} mt-1 text-truncate d-inline-block max-w-100"><i class="fas fa-${dq.weather.icon} me-1"></i>${dq.weather.source}</span>
-          </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="p-2 bg-white rounded border h-100">
-            <div class="text-muted small">Soil</div>
-            <div class="fw-bold text-truncate">${dq.soil.status}</div>
-            <span class="badge ${dq.soil.badgeClass} mt-1 text-truncate d-inline-block max-w-100"><i class="fas fa-${dq.soil.icon} me-1"></i>${dq.soil.source}</span>
-          </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="p-2 bg-white rounded border h-100">
-            <div class="text-muted small">Satellite</div>
-            <div class="fw-bold text-truncate">${dq.satellite.status}</div>
-            <span class="badge ${dq.satellite.badgeClass} mt-1 text-truncate d-inline-block max-w-100"><i class="fas fa-${dq.satellite.icon} me-1"></i>${dq.satellite.source}</span>
-          </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="p-2 bg-white rounded border h-100">
-            <div class="text-muted small">Crop Profile</div>
-            <div class="fw-bold text-truncate">${dq.crop.status}</div>
-            <span class="badge ${dq.crop.badgeClass} mt-1 text-truncate d-inline-block max-w-100"><i class="fas fa-${dq.crop.icon} me-1"></i>${dq.crop.source}</span>
-          </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="p-2 bg-white rounded border h-100">
-            <div class="text-muted small">Knowledge & AI</div>
-            <div class="fw-bold text-truncate">${dq.rag.status}</div>
-            <span class="badge ${dq.rag.badgeClass} mt-1 text-truncate d-inline-block max-w-100"><i class="fas fa-${dq.rag.icon} me-1"></i>${dq.rag.source}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-function setupFarmProfileModal() {
-  const modalEl = document.getElementById("farmProfileModal");
-  const form = document.getElementById("farmProfileForm");
-
-  if (!modalEl || !form) return;
-
-  modalEl.addEventListener("show.bs.modal", () => {
-    if (typeof FarmState === "undefined") return;
-    const state = FarmState.get();
-    const inputFarmId = document.getElementById("inputFarmId");
-    const inputCropName = document.getElementById("inputCropName");
-    const inputCropVariety = document.getElementById("inputCropVariety");
-    const inputCropArea = document.getElementById("inputCropArea");
-    const inputGrowthStage = document.getElementById("inputGrowthStage");
-    const inputPlantingDate = document.getElementById("inputPlantingDate");
-    const inputIrrigationMethod = document.getElementById("inputIrrigationMethod");
-    const inputSoilType = document.getElementById("inputSoilType");
-
-    if (inputFarmId) inputFarmId.value = state.farm_id || state.crop.farm_id || "";
-    if (inputCropName) inputCropName.value = state.crop.name || "";
-    if (inputCropVariety) inputCropVariety.value = state.crop.variety || "";
-    if (inputCropArea) inputCropArea.value = state.crop.area || state.crop.area_acres || "";
-    if (inputGrowthStage) inputGrowthStage.value = state.crop.growth_stage || state.crop.growthStage || "";
-    if (inputPlantingDate) inputPlantingDate.value = state.crop.planting_date || state.crop.plantingDate || "";
-    if (inputIrrigationMethod) inputIrrigationMethod.value = state.crop.irrigation_method || state.crop.irrigationMethod || "";
-    if (inputSoilType) inputSoilType.value = state.crop.soil_type || state.crop.soilType || "";
-  });
-
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (typeof FarmState === "undefined") return;
-
-    const farmId = document.getElementById("inputFarmId")?.value.trim() || null;
-    const cropName = document.getElementById("inputCropName")?.value.trim() || null;
-    const variety = document.getElementById("inputCropVariety")?.value.trim() || null;
-    const area = parseFloat(document.getElementById("inputCropArea")?.value) || null;
-    const growthStage = document.getElementById("inputGrowthStage")?.value.trim() || null;
-    const plantingDate = document.getElementById("inputPlantingDate")?.value.trim() || null;
-    const irrigationMethod = document.getElementById("inputIrrigationMethod")?.value.trim() || null;
-    const soilType = document.getElementById("inputSoilType")?.value.trim() || null;
-
-    FarmState.updateProfile({
-      farm_id: farmId,
-      name: cropName,
-      variety: variety,
-      area: area,
-      growth_stage: growthStage,
-      planting_date: plantingDate,
-      irrigation_method: irrigationMethod,
-      soil_type: soilType,
-    });
-
-    // Close modal
-    const modalInstance = bootstrap.Modal.getInstance(modalEl);
-    if (modalInstance) modalInstance.hide();
-
-    showToast("Farmer Crop Profile updated and synchronized with FarmContext.", "success");
-  });
+  if (satSource) satSource.textContent = state.satellite.source || "Sentinel-2 Level-2A";
 }
 
 function setActiveNavigation() {
   const currentPage = window.location.pathname.split("/").pop() || "dashboard.html";
-  const navLinks = document.querySelectorAll(".nav-item");
-
-  navLinks.forEach((link) => {
+  document.querySelectorAll(".nav-item").forEach((link) => {
     link.classList.remove("active");
     const href = link.getAttribute("href");
     if (href === currentPage || (currentPage === "" && href === "dashboard.html")) {
@@ -622,59 +388,59 @@ function setupGlobalInteractions() {
     });
   }
 
-  // Refresh farm data action button handlers
   const refreshBtns = [
     document.getElementById("refreshFarmDataBtn"),
-    document.getElementById("refreshFarmDataBtnTop")
+    document.getElementById("refreshFarmDataBtnTop"),
   ];
 
   refreshBtns.forEach((btn) => {
-    if (btn && typeof FarmState !== "undefined") {
-      btn.addEventListener("click", async () => {
-        const state = FarmState.get();
-        if (!state.location.latitude || !state.location.longitude) {
-          showToast("Please set farm GPS coordinates first.", "warning");
-          return;
-        }
-
-        btn.disabled = true;
-        const originalHtml = btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin text-success"></i> Refreshing Farm Data...';
-
-        try {
+    if (!btn) return;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      const originalHtml = btn.innerHTML;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Refreshing...';
+      try {
+        const state = typeof FarmState !== "undefined" ? FarmState.get() : null;
+        if (state && state.location.latitude !== null && state.location.longitude !== null) {
           await FarmState.refreshFarmData();
-          showToast("Farm data refreshed from OpenWeather, ISRIC SoilGrids, and Sentinel-2.", "success");
-        } catch (err) {
-          showToast("Error refreshing farm data: " + err.message, "danger");
-        } finally {
-          btn.disabled = false;
-          btn.innerHTML = originalHtml;
         }
-      });
-    }
+        await Promise.all([
+          loadDashboardActivityAndReports(),
+          loadDashboardRiskSummary(),
+          loadDashboardHealth(true),
+        ]);
+        showToast("Dashboard data synchronized.", "success");
+      } catch (err) {
+        showToast("Unable to refresh telemetry: " + err.message, "warning");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+      }
+    });
   });
+
+  const verifyHealthBtn = document.getElementById("dashVerifyHealthBtn");
+  if (verifyHealthBtn) {
+    verifyHealthBtn.addEventListener("click", async () => {
+      verifyHealthBtn.disabled = true;
+      const orig = verifyHealthBtn.innerHTML;
+      verifyHealthBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Probing...';
+      await loadDashboardHealth(true);
+      verifyHealthBtn.disabled = false;
+      verifyHealthBtn.innerHTML = orig;
+    });
+  }
 }
 
-// Toast notification helper
 function showToast(message, type = "info") {
   const toast = document.createElement("div");
   toast.className = `alert alert-${type}`;
-  toast.style.position = "fixed";
-  toast.style.bottom = "24px";
-  toast.style.right = "24px";
-  toast.style.zIndex = "9999";
-  toast.style.padding = "0.75rem 1.25rem";
-  toast.style.borderRadius = "12px";
-  toast.style.boxShadow = "0 10px 25px rgba(0,0,0,0.15)";
-  toast.style.display = "flex";
-  toast.style.alignItems = "center";
-  toast.style.gap = "0.5rem";
-  toast.innerHTML = `<i class="fas fa-${type === "success" ? "check-circle" : type === "warning" ? "exclamation-triangle" : "info-circle"}"></i> <span>${message}</span>`;
+  toast.style.cssText = "position:fixed;bottom:24px;right:24px;z-index:9999;padding:0.75rem 1.25rem;border-radius:12px;box-shadow:0 10px 25px rgba(0,0,0,0.15);display:flex;align-items:center;gap:0.5rem;";
+  toast.innerHTML = `<i class="fas fa-${type === "success" ? "check-circle" : type === "warning" ? "exclamation-triangle" : "info-circle"}"></i> <span>${escapeHtml(message)}</span>`;
   document.body.appendChild(toast);
   setTimeout(() => toast.remove(), 4000);
 }
 
-// Auto-init on DOMContentLoaded
 document.addEventListener("DOMContentLoaded", () => {
   initDashboard();
 });

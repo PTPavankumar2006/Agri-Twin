@@ -9,6 +9,7 @@ Calculates:
 - Individual test case predictions for each class
 """
 
+import datetime
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ from sklearn.metrics import (
     f1_score,
     precision_score,
     recall_score,
+    roc_auc_score,
 )
 import torchvision.models as tv_models
 import torchvision.transforms as transforms
@@ -110,14 +112,19 @@ def evaluate_model_on_dataset(
     if not dataset_path.exists():
         raise FileNotFoundError(f"Dataset path not found: {dataset_dir}")
 
-    # Build file list
+    # Build file list (support jpg, jpeg, png, webp)
     samples = []
+    valid_exts = {".jpg", ".jpeg", ".png", ".webp"}
     for cls_idx, cls_name in enumerate(CLASSES):
         cls_dir = dataset_path / cls_name
         if not cls_dir.exists():
             continue
-        for img_file in cls_dir.glob("*.jpg"):
-            samples.append((str(img_file), cls_idx, cls_name, img_file.name))
+        for img_file in sorted(cls_dir.iterdir()):
+            if img_file.is_file() and img_file.suffix.lower() in valid_exts:
+                samples.append((str(img_file), cls_idx, cls_name, img_file.name))
+
+    if not samples:
+        raise ValueError(f"No valid evaluation images found in {dataset_dir}")
 
     # Evaluate in batches
     for i in range(0, len(samples), batch_size):
@@ -190,6 +197,17 @@ def evaluate_model_on_dataset(
     cm = confusion_matrix(y_true, y_pred, labels=list(range(len(CLASSES)))).tolist()
     ece = compute_ece(all_probs, y_true)
 
+    roc_auc_macro = None
+    try:
+        present_classes = np.unique(y_true)
+        if len(present_classes) == len(CLASSES) and len(y_true) > len(CLASSES):
+            roc_auc_macro = round(
+                float(roc_auc_score(y_true, all_probs, multi_class="ovr", average="macro")),
+                4,
+            )
+    except Exception:
+        roc_auc_macro = None
+
     # Per-class metrics
     per_class = {}
     for idx, name in enumerate(CLASSES):
@@ -218,11 +236,14 @@ def evaluate_model_on_dataset(
         "macro_recall": round(macro_r, 4),
         "macro_f1": round(macro_f1, 4),
         "weighted_f1": round(weighted_f1, 4),
+        "roc_auc_ovr": roc_auc_macro,
         "ece": round(ece, 4),
         "confusion_matrix": cm,
         "classes": CLASSES,
         "per_class": per_class,
-        "total_samples": len(y_true),
+        "total_samples": int(len(y_true)),
+        "dataset_path": str(dataset_path),
+        "evaluated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
         "sample_predictions": sample_details,
     }
 

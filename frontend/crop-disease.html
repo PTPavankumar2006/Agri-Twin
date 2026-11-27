@@ -72,25 +72,6 @@
         border-radius: 6px;
         transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
       }
-      .gradcam-card {
-        background: #ffffff;
-        border: 1px solid rgba(0, 0, 0, 0.08);
-        border-radius: 16px;
-        overflow: hidden;
-      }
-      .gradcam-view-box {
-        height: 240px;
-        background: #1e293b;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
-      }
-      .gradcam-view-box img {
-        max-height: 100%;
-        width: 100%;
-        object-fit: contain;
-      }
       .provenance-tag {
         font-size: 0.76rem;
         font-weight: 600;
@@ -191,12 +172,6 @@
                 <span class="nav-label">RAG Assistant</span>
               </a>
             </li>
-            <li>
-              <a href="recommendations.html" class="nav-item">
-                <i class="fas fa-clipboard-list nav-icon"></i>
-                <span class="nav-label">Recommendations</span>
-              </a>
-            </li>
           </ul>
 
           <div class="nav-section-label">REPORTS</div>
@@ -215,12 +190,6 @@
               <a href="evaluation.html" class="nav-item">
                 <i class="fas fa-chart-line nav-icon"></i>
                 <span class="nav-label">Model Evaluation</span>
-              </a>
-            </li>
-            <li>
-              <a href="xai.html" class="nav-item">
-                <i class="fas fa-lightbulb nav-icon"></i>
-                <span class="nav-label">Explainable AI (XAI)</span>
               </a>
             </li>
             <li>
@@ -572,52 +541,7 @@
             </div>
           </div>
 
-          <!-- 4. EXPLAINABLE AI (GRAD-CAM) SECTION -->
-          <div class="card shadow-sm border-0 mb-4 d-none" id="xaiSection">
-            <div class="card-header bg-white border-bottom py-3">
-              <div class="d-flex align-items-center justify-content-between">
-                <div>
-                  <h5 class="card-title mb-0 fw-bold">
-                    <i class="fas fa-lightbulb text-warning me-2"></i>Why did the model make this prediction?
-                  </h5>
-                  <div class="text-muted small">Grad-CAM Visual Attention Heatmap on Convolutional Feature Maps</div>
-                </div>
-                <span class="badge bg-light text-dark border">
-                  <i class="fas fa-eye me-1 text-primary"></i>Model Attention Visualization
-                </span>
-              </div>
-            </div>
-            <div class="card-body p-4">
-              <div class="row g-4 align-items-center">
-                <div class="col-md-6">
-                  <div class="gradcam-card shadow-sm">
-                    <div class="p-2 bg-light border-bottom text-center small fw-semibold text-dark">
-                      Original Leaf Image
-                    </div>
-                    <div class="gradcam-view-box">
-                      <img id="gradcamOriginalImg" src="" alt="Original Uploaded Leaf" />
-                    </div>
-                  </div>
-                </div>
-                <div class="col-md-6">
-                  <div class="gradcam-card shadow-sm">
-                    <div class="p-2 bg-light border-bottom text-center small fw-semibold text-dark">
-                      Model Attention Visualization (Grad-CAM Overlay)
-                    </div>
-                    <div class="gradcam-view-box">
-                      <img id="gradcamOverlayImg" src="" alt="Grad-CAM Attention Map" />
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="alert alert-secondary mt-3 mb-0 py-2 px-3 small rounded-3 border-0 bg-light text-muted">
-                <i class="fas fa-info-circle me-1 text-primary"></i>
-                <strong>Note on Attention Visualization:</strong> The highlighted warm regions (red/yellow) indicate leaf areas that contributed most heavily to the neural network's activation score. This visualization illustrates model attention and does not constitute biological certainty.
-              </div>
-            </div>
-          </div>
-
-          <!-- 5. FARM CONTEXT INTEGRATION SNAPSHOT -->
+          <!-- 4. FARM CONTEXT INTEGRATION SNAPSHOT -->
           <div class="card shadow-sm border-0 mb-4 d-none" id="farmContextSection">
             <div class="card-header bg-white border-bottom py-3">
               <div class="d-flex align-items-center justify-content-between">

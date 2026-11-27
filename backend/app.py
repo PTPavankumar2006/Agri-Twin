@@ -9,6 +9,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+import truststore
+truststore.inject_into_ssl()
+
 import requests
 import tifffile
 from dotenv import load_dotenv
@@ -31,8 +34,8 @@ elif (BACKEND_DIR.parent / ".env").exists():
 else:
     BACKEND_ENV_PATH = BACKEND_DIR / ".env"
 
-FARM_LATITUDE = 9.571529
-FARM_LONGITUDE = 77.675734
+FARM_LATITUDE = None
+FARM_LONGITUDE = None
 FARM_LOCATION_REVISION = 1
 
 if BACKEND_ENV_PATH.exists():
@@ -84,14 +87,14 @@ def apply_project_farm_location(farm_context):
         except (ValueError, TypeError):
             pass
 
-        location["latitude"] = FARM_LATITUDE
-        location["longitude"] = FARM_LONGITUDE
-        location["place_name"] = location.get("place_name") or "Srivilliputhur, Virudhunagar District, Tamil Nadu, India"
-        location["locality"] = location.get("locality") or "Srivilliputhur"
-        location["district"] = location.get("district") or "Virudhunagar"
-        location["state"] = location.get("state") or "Tamil Nadu"
-        location["country"] = location.get("country") or "India"
-        location["source"] = location.get("source") or "Project Farm Coordinates"
+        location["latitude"] = None
+        location["longitude"] = None
+        location["place_name"] = location.get("place_name")
+        location["locality"] = location.get("locality")
+        location["district"] = location.get("district")
+        location["state"] = location.get("state")
+        location["country"] = location.get("country")
+        location["source"] = location.get("source") or "Not configured"
         location["accuracy"] = None
         location["accuracy_m"] = None
         location["last_updated"] = None
@@ -240,7 +243,6 @@ def register_page():
 @app.route("/farm-setup")
 @app.route("/farm-setup.html")
 def farm_setup_page():
-    # Direct flow straight to Dashboard
     return redirect(f"{FRONTEND_URL}/dashboard.html")
 
 
@@ -300,25 +302,11 @@ def crop_disease_page():
     return send_file(FRONTEND_DIR / "crop-disease.html")
 
 
-@app.route("/xai")
-@app.route("/xai.html")
-@page_login_required
-def xai_page():
-    return send_file(FRONTEND_DIR / "xai.html")
-
-
 @app.route("/assistant")
 @app.route("/assistant.html")
 @page_login_required
 def assistant_page():
     return send_file(FRONTEND_DIR / "assistant.html")
-
-
-@app.route("/recommendations")
-@app.route("/recommendations.html")
-@page_login_required
-def recommendations_page():
-    return send_file(FRONTEND_DIR / "recommendations.html")
 
 
 @app.route("/reports")
@@ -378,7 +366,7 @@ def api_register():
             "success": True,
             "message": "Registration successful.",
             "farmer": farmer,
-            "has_farm": True,
+            "has_farm": False,
             "farm": farm,
             "redirect_to": f"{FRONTEND_URL}/dashboard.html"
         }), 201
@@ -391,7 +379,12 @@ def api_login():
     identifier = data.get("identifier")
     password = data.get("password")
 
-    result = db.authenticate_farmer(identifier=identifier, password=password)
+    result = db.authenticate_farmer(
+        identifier=identifier,
+        password=password,
+        ip_address=request.remote_addr,
+        user_agent=request.headers.get("User-Agent", ""),
+    )
     if result.get("success"):
         farmer = result["farmer"]
         session["farmer_id"] = farmer["id"]
@@ -400,8 +393,9 @@ def api_login():
         return jsonify({
             "success": True,
             "message": "Authentication successful.",
+            "user": farmer,
             "farmer": farmer,
-            "has_farm": True,
+            "has_farm": farm is not None,
             "farm": farm,
             "redirect_to": f"{FRONTEND_URL}/dashboard.html"
         }), 200
@@ -425,12 +419,126 @@ def api_get_current_user():
     if not farmer:
         session.clear()
         return jsonify({"success": False, "error": "Farmer not found", "error_code": "USER_NOT_FOUND"}), 404
-    farm = db.get_farm_by_farmer_id(farmer_id)
+    farm = _resolve_active_farm(farmer_id)
+    farms = db.get_farms_by_farmer_id(farmer_id)
     return jsonify({
         "success": True,
+        "user": farmer,
         "farmer": farmer,
-        "farm": farm
+        "farm": farm,
+        "farms": farms,
     }), 200
+
+
+@app.route("/api/account/profile", methods=["PUT", "PATCH", "POST"])
+@app.route("/api/auth/profile", methods=["PUT", "PATCH", "POST"])
+@login_required
+def api_update_account_profile():
+    """Update authenticated farmer personal details (name, email, phone)."""
+    farmer_id = session.get("farmer_id")
+    data = request.get_json(silent=True) or {}
+    result = db.update_farmer_account(
+        farmer_id=farmer_id,
+        name=data.get("name"),
+        email=data.get("email"),
+        mobile=data.get("mobile") if "mobile" in data else data.get("phone"),
+    )
+    if not result.get("success"):
+        return jsonify(result), 400
+    farmer = result["farmer"]
+    return jsonify({
+        "success": True,
+        "message": "Account details updated successfully.",
+        "user": farmer,
+        "farmer": farmer,
+    }), 200
+
+
+@app.post("/api/account/password")
+@app.post("/api/auth/password")
+@login_required
+def api_change_account_password():
+    """Verify current password and update password hash for authenticated farmer."""
+    farmer_id = session.get("farmer_id")
+    data = request.get_json(silent=True) or {}
+    current_pw = data.get("current_password") or ""
+    new_pw = data.get("new_password") or ""
+    confirm_pw = data.get("confirm_password")
+    if confirm_pw is not None and new_pw != confirm_pw:
+        return jsonify({"success": False, "error": "New password and confirmation do not match."}), 400
+    result = db.change_farmer_password(farmer_id, current_pw, new_pw)
+    if not result.get("success"):
+        return jsonify(result), 400
+    return jsonify(result), 200
+
+
+@app.get("/api/account/activity")
+@login_required
+def api_account_login_activity():
+    """Return recorded login activity for the authenticated farmer."""
+    farmer_id = session.get("farmer_id")
+    farmer = db.get_farmer_by_id(farmer_id)
+    activity = db.get_farmer_login_activity(farmer_id, limit=10)
+    return jsonify({
+        "success": True,
+        "user": farmer,
+        "login_activity": activity,
+    }), 200
+
+
+@app.get("/api/dashboard/activity")
+@login_required
+def api_dashboard_recent_activity():
+    """Return recent genuine application activity for Dashboard display."""
+    farmer_id = session.get("farmer_id")
+    activities = db.get_farmer_recent_activity(farmer_id, limit=8)
+    reports = db.get_farm_reports(farmer_id)
+    latest_report_at = None
+    if reports:
+        latest_report_at = reports[0].get("generated_at") or reports[0].get("created_at")
+    return jsonify({
+        "success": True,
+        "activities": activities,
+        "reports_count": len(reports),
+        "latest_report_at": latest_report_at,
+    }), 200
+
+
+def _parse_farm_id_value(raw_farm_id: Any) -> Optional[int]:
+    """Parse integer farm id from numeric or 'FARM-001' string formats."""
+    if raw_farm_id is None:
+        return None
+    if isinstance(raw_farm_id, int):
+        return raw_farm_id
+    s = str(raw_farm_id).strip()
+    if not s:
+        return None
+    if s.upper().startswith("FARM-"):
+        s = s[5:]
+    try:
+        return int(s)
+    except ValueError:
+        return None
+
+
+def _resolve_active_farm(farmer_id: Optional[int], requested_farm_id: Any = None) -> Optional[Dict[str, Any]]:
+    """Resolve the currently selected farm for a farmer without cross-tenant mixing."""
+    if not farmer_id:
+        return None
+    req_id = _parse_farm_id_value(requested_farm_id) or _parse_farm_id_value(request.args.get("farm_id"))
+    if req_id is not None:
+        farm = db.get_farm_by_id(farmer_id, req_id)
+        if farm:
+            return farm
+    sess_id = session.get("active_farm_id")
+    if sess_id:
+        farm = db.get_farm_by_id(farmer_id, int(sess_id))
+        if farm:
+            return farm
+    farm = db.get_farm_by_farmer_id(farmer_id)
+    if farm:
+        session["active_farm_id"] = farm["id"]
+    return farm
 
 
 @app.post("/api/farm-setup")
@@ -438,23 +546,43 @@ def api_get_current_user():
 def api_farm_setup():
     farmer_id = session.get("farmer_id")
     data = request.get_json(silent=True) or {}
+    farm_name = (data.get("farm_name") or "").strip()
+    crop = (data.get("crop") or "").strip()
+    if not farm_name:
+        return jsonify({"success": False, "error": "Farm name is required."}), 400
+    if not crop:
+        return jsonify({"success": False, "error": "Crop name is required."}), 400
+
+    if data.get("latitude") is None or data.get("longitude") is None:
+        return jsonify({"success": False, "error": "Latitude and longitude are required."}), 400
     try:
-        lat = float(data.get("latitude")) if data.get("latitude") is not None else None
-        lon = float(data.get("longitude")) if data.get("longitude") is not None else None
-        if lat is None or lon is None or not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
-            lat, lon = FARM_LATITUDE, FARM_LONGITUDE
+        lat = float(data.get("latitude"))
+        lon = float(data.get("longitude"))
     except (ValueError, TypeError):
-        lat, lon = FARM_LATITUDE, FARM_LONGITUDE
+        return jsonify({"success": False, "error": "Coordinates must be numeric."}), 400
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return jsonify({"success": False, "error": "Coordinates are outside valid geographic bounds."}), 400
+    try:
+        farm_area = float(data.get("farm_area"))
+    except (ValueError, TypeError):
+        return jsonify({"success": False, "error": "Farm area must be a positive number."}), 400
+    if farm_area <= 0:
+        return jsonify({"success": False, "error": "Farm area must be greater than zero."}), 400
+
+    target_farm_id = _parse_farm_id_value(data.get("farm_id"))
+    create_new = bool(data.get("create_new"))
+    boundary_raw = data.get("boundary")
+    boundary_json = json.dumps(boundary_raw) if boundary_raw is not None else None
 
     result = db.create_or_update_farm(
         farmer_id=farmer_id,
-        farm_name=data.get("farm_name") or "My Farm",
+        farm_name=farm_name,
         latitude=lat,
         longitude=lon,
-        crop=data.get("crop") or "Rice (Paddy)",
+        crop=crop,
         crop_variety=data.get("crop_variety"),
         growth_stage=data.get("growth_stage"),
-        farm_area=data.get("farm_area", 1.0),
+        farm_area=farm_area,
         place_name=data.get("place_name"),
         locality=data.get("locality"),
         district=data.get("district"),
@@ -462,9 +590,15 @@ def api_farm_setup():
         country=data.get("country", "India"),
         planting_date=data.get("planting_date"),
         irrigation_method=data.get("irrigation_method"),
-        soil_type=data.get("soil_type")
+        soil_type=data.get("soil_type"),
+        season=data.get("season"),
+        expected_harvest_date=data.get("expected_harvest_date"),
+        farm_id=target_farm_id,
+        boundary_json=boundary_json,
+        create_new=create_new,
     )
     if result.get("success"):
+        session["active_farm_id"] = result["farm"]["id"]
         return jsonify(result), 200
     return jsonify(result), 400
 
@@ -473,10 +607,90 @@ def api_farm_setup():
 @login_required
 def api_get_current_farm():
     farmer_id = session.get("farmer_id")
-    farm = db.get_farm_by_farmer_id(farmer_id)
+    farm = _resolve_active_farm(farmer_id)
     if not farm:
         return jsonify({"success": False, "error": "No farm profile found for this farmer."}), 404
     return jsonify({"success": True, "farm": farm}), 200
+
+
+@app.get("/api/farms")
+@login_required
+def api_list_farms():
+    """List all farms belonging to the authenticated farmer."""
+    farmer_id = session.get("farmer_id")
+    farms = db.get_farms_by_farmer_id(farmer_id)
+    active_farm = _resolve_active_farm(farmer_id)
+    return jsonify({
+        "success": True,
+        "farms": farms,
+        "active_farm_id": active_farm["id"] if active_farm else None,
+    }), 200
+
+
+@app.post("/api/farms")
+@login_required
+def api_create_farm():
+    """Create a new farm profile for the authenticated farmer and set it active."""
+    farmer_id = session.get("farmer_id")
+    data = request.get_json(silent=True) or {}
+    data["create_new"] = True
+    request_data = data
+    farm_name = (request_data.get("farm_name") or "").strip()
+    crop = (request_data.get("crop") or "").strip()
+    if not farm_name or not crop:
+        return jsonify({"success": False, "error": "Farm name and crop are required."}), 400
+    try:
+        lat = float(request_data.get("latitude"))
+        lon = float(request_data.get("longitude"))
+        area = float(request_data.get("farm_area"))
+    except (ValueError, TypeError):
+        return jsonify({"success": False, "error": "Valid latitude, longitude, and farm_area are required."}), 400
+    boundary_raw = request_data.get("boundary")
+    result = db.create_or_update_farm(
+        farmer_id=farmer_id,
+        farm_name=farm_name,
+        latitude=lat,
+        longitude=lon,
+        crop=crop,
+        crop_variety=request_data.get("crop_variety"),
+        growth_stage=request_data.get("growth_stage"),
+        farm_area=area,
+        place_name=request_data.get("place_name"),
+        locality=request_data.get("locality"),
+        district=request_data.get("district"),
+        state=request_data.get("state"),
+        country=request_data.get("country", "India"),
+        planting_date=request_data.get("planting_date"),
+        irrigation_method=request_data.get("irrigation_method"),
+        soil_type=request_data.get("soil_type"),
+        season=request_data.get("season"),
+        expected_harvest_date=request_data.get("expected_harvest_date"),
+        boundary_json=json.dumps(boundary_raw) if boundary_raw is not None else None,
+        create_new=True,
+    )
+    if result.get("success"):
+        session["active_farm_id"] = result["farm"]["id"]
+        return jsonify(result), 201
+    return jsonify(result), 400
+
+
+@app.post("/api/farms/<int:farm_id>/select")
+@login_required
+def api_select_farm(farm_id: int):
+    """Switch the active farm for the authenticated farmer."""
+    global FARM_LOCATION_REVISION
+    farmer_id = session.get("farmer_id")
+    farm = db.set_active_farm(farmer_id, farm_id)
+    if not farm:
+        return jsonify({"success": False, "error": "Farm not found or access denied."}), 404
+    session["active_farm_id"] = farm["id"]
+    FARM_LOCATION_REVISION += 1
+    return jsonify({
+        "success": True,
+        "farm": farm,
+        "active_farm_id": farm["id"],
+        "location_revision": FARM_LOCATION_REVISION,
+    }), 200
 
 
 
@@ -777,6 +991,168 @@ def get_maps_config():
     })
 
 
+SYSTEM_STATUS_CACHE: Dict[str, Any] = {"timestamp": 0.0, "payload": None}
+SYSTEM_STATUS_TTL_SECONDS = 30.0
+
+
+@app.get("/api/system/status")
+def get_system_status():
+    """Return genuinely verified database, ML model, and external integration status."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    if BACKEND_ENV_PATH.exists():
+        load_dotenv(dotenv_path=BACKEND_ENV_PATH, override=False)
+
+    force_probe = str(request.args.get("probe", "0")).strip().lower() in ("1", "true", "yes")
+    now = time.time()
+    if (
+        not force_probe
+        and SYSTEM_STATUS_CACHE["payload"] is not None
+        and (now - SYSTEM_STATUS_CACHE["timestamp"]) < SYSTEM_STATUS_TTL_SECONDS
+    ):
+        return jsonify(SYSTEM_STATUS_CACHE["payload"])
+
+    checked_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    # 1. Genuine SQLite database probe
+    db_ok = False
+    db_status = "Disconnected"
+    db_err = None
+    try:
+        conn = db.get_db_connection()
+        conn.execute("SELECT 1").fetchone()
+        conn.close()
+        db_ok = True
+        db_status = "Operational"
+    except Exception as exc:
+        db_err = str(exc)
+        db_status = "Disconnected"
+
+    # 2. Genuine parallel external API probes (never assumes connected from .env alone)
+    ow_key = os.getenv("OPENWEATHER_API_KEY", "").strip()
+    groq_cfg = is_llm_configured()
+    groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip()
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+
+    def probe_openweather():
+        if not ow_key:
+            return {"configured": False, "available": False, "status": "Disconnected", "error": "OPENWEATHER_API_KEY is missing.", "checked_at": checked_at}
+        try:
+            r = requests.get("https://api.openweathermap.org/data/2.5/weather", params={"lat": 28.6139, "lon": 77.2090, "appid": ow_key}, timeout=4)
+            if r.status_code == 200:
+                return {"configured": True, "available": True, "status": "Operational", "error": None, "checked_at": checked_at}
+            return {"configured": True, "available": False, "status": "Disconnected", "error": f"OpenWeather returned HTTP {r.status_code}", "checked_at": checked_at}
+        except Exception as exc:
+            return {"configured": True, "available": False, "status": "Disconnected", "error": str(exc), "checked_at": checked_at}
+
+    def probe_soilgrids():
+        try:
+            r = requests.get(
+                "https://maps.isric.org/mapserv",
+                params={"map": "/map/phh2o.map", "SERVICE": "WCS", "VERSION": "2.0.1", "REQUEST": "GetCapabilities"},
+                timeout=4,
+            )
+            if r.status_code == 200:
+                return {"configured": True, "available": True, "status": "Operational", "error": None, "checked_at": checked_at}
+            return {"configured": True, "available": False, "status": "Disconnected", "error": f"ISRIC SoilGrids returned HTTP {r.status_code}", "checked_at": checked_at}
+        except Exception as exc:
+            return {"configured": True, "available": False, "status": "Disconnected", "error": str(exc), "checked_at": checked_at}
+
+    def probe_sentinel2():
+        try:
+            r = requests.get("https://planetarycomputer.microsoft.com/api/stac/v1", timeout=4)
+            if r.status_code == 200:
+                return {"configured": True, "available": True, "status": "Operational", "error": None, "checked_at": checked_at}
+            return {"configured": True, "available": False, "status": "Disconnected", "error": f"Planetary Computer STAC returned HTTP {r.status_code}", "checked_at": checked_at}
+        except Exception as exc:
+            return {"configured": True, "available": False, "status": "Disconnected", "error": str(exc), "checked_at": checked_at}
+
+    def probe_groq():
+        if not groq_cfg or not groq_key:
+            return {"configured": False, "available": False, "model": groq_model, "status": "Disconnected", "error": "GROQ_API_KEY is missing.", "checked_at": checked_at}
+        try:
+            r = requests.get("https://api.groq.com/openai/v1/models", headers={"Authorization": f"Bearer {groq_key}"}, timeout=4)
+            if r.status_code == 200:
+                return {"configured": True, "available": True, "model": groq_model, "status": "Operational", "error": None, "checked_at": checked_at}
+            return {"configured": True, "available": False, "model": groq_model, "status": "Disconnected", "error": f"Groq API returned HTTP {r.status_code}", "checked_at": checked_at}
+        except Exception as exc:
+            return {"configured": True, "available": False, "model": groq_model, "status": "Disconnected", "error": str(exc), "checked_at": checked_at}
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_ow = pool.submit(probe_openweather)
+        f_sg = pool.submit(probe_soilgrids)
+        f_s2 = pool.submit(probe_sentinel2)
+        f_gq = pool.submit(probe_groq)
+        ow_res = f_ow.result()
+        sg_res = f_sg.result()
+        s2_res = f_s2.result()
+        gq_res = f_gq.result()
+
+    disease_ok = is_disease_model_configured()
+    chroma_ok = CHROMA_PATH.exists()
+
+    payload = {
+        "success": True,
+        "app_version": "2.0.0",
+        "probe_executed": True,
+        "integrations": {
+            "database": {
+                "configured": db_ok,
+                "available": db_ok,
+                "status": db_status,
+                "error": db_err,
+                "checked_at": checked_at,
+                "source": "Local SQLite Authentication & Telemetry DB",
+            },
+            "openweather": {
+                **ow_res,
+                "source": "OpenWeather Current & 5-Day Forecast API",
+            },
+            "groq_llm": {
+                **gq_res,
+                "source": "Groq Cloud LLM & ChromaDB RAG",
+            },
+            "soilgrids": {
+                **sg_res,
+                "source": "ISRIC SoilGrids 2.0 (OGC WCS)",
+            },
+            "sentinel2": {
+                **s2_res,
+                "api_key_present": bool((os.getenv("PLANETARY_COMPUTER_API_KEY") or "").strip()),
+                "source": "Sentinel-2 Level-2A (Microsoft Planetary Computer STAC)",
+            },
+            "disease_model": {
+                "configured": disease_ok,
+                "available": disease_ok,
+                "status": "Operational" if disease_ok else "Disconnected",
+                "error": None if disease_ok else "PyTorch MobileNetV2 model checkpoint not found.",
+                "checked_at": checked_at,
+                "source": "PyTorch MobileNetV2 (Rice Pathology)",
+            },
+            "rag_vector_store": {
+                "configured": chroma_ok,
+                "available": chroma_ok,
+                "status": "Operational" if chroma_ok else "Disconnected",
+                "error": None if chroma_ok else "ChromaDB vector directory missing.",
+                "checked_at": checked_at,
+                "source": "ChromaDB (ICAR Crop Management PDF)",
+            },
+            "google_maps": {
+                "configured": bool(os.getenv("GOOGLE_MAPS_API_KEY", "").strip()),
+                "available": True,
+                "status": "Operational" if os.getenv("GOOGLE_MAPS_API_KEY", "").strip() else "OpenStreetMap Nominatim Fallback",
+                "error": None,
+                "checked_at": checked_at,
+                "source": "Google Maps Geocoding / Nominatim Fallback",
+            },
+        },
+        "checked_at": checked_at,
+    }
+    SYSTEM_STATUS_CACHE["timestamp"] = now
+    SYSTEM_STATUS_CACHE["payload"] = payload
+    return jsonify(payload)
+
+
 # -----------------------------------------------------------------------------
 # Unified Weather Service with Coordinate-Keyed TTL Caching
 # -----------------------------------------------------------------------------
@@ -785,17 +1161,17 @@ WEATHER_CACHE_TTL_SECONDS = 300  # 5 minutes
 
 # Central Server-Side Active Farm Context (Single Source of Truth)
 ACTIVE_FARM_CONTEXT: Dict[str, Any] = {
-    "farm_id": "FARM-001",
+    "farm_id": None,
     "location": {
-        "latitude": FARM_LATITUDE,
-        "longitude": FARM_LONGITUDE,
-        "place_name": "Srivilliputhur, Virudhunagar District, Tamil Nadu, India",
-        "locality": "Srivilliputhur",
-        "city": "Srivilliputhur",
-        "district": "Virudhunagar",
-        "state": "Tamil Nadu",
-        "country": "India",
-        "source": "Project Farm Coordinates",
+        "latitude": None,
+        "longitude": None,
+        "place_name": None,
+        "locality": None,
+        "city": None,
+        "district": None,
+        "state": None,
+        "country": None,
+        "source": "Not configured",
         "accuracy": None,
         "accuracy_m": None,
         "last_updated": None,
@@ -803,11 +1179,11 @@ ACTIVE_FARM_CONTEXT: Dict[str, Any] = {
         "location_revision": FARM_LOCATION_REVISION,
     },
     "crop": {
-        "name": "Rice",
-        "variety": "MTU-1010",
-        "growth_stage": "Flowering",
-        "sowing_date": "2024-07-15",
-        "area_acres": 5.0,
+        "name": None,
+        "variety": None,
+        "growth_stage": None,
+        "sowing_date": None,
+        "area_acres": None,
     },
     "weather": {
         "temperature": None,
@@ -860,7 +1236,11 @@ def fetch_weather_data(latitude: float, longitude: float) -> Dict[str, Any]:
         load_dotenv(dotenv_path=BACKEND_ENV_PATH, override=False)
     api_key = os.getenv("OPENWEATHER_API_KEY", "").strip() or API_KEY
     if not api_key:
-        return {"success": False, "error": "OpenWeather API key is not configured"}
+        return {
+            "success": False,
+            "error": "OpenWeather API key is not configured",
+            "status_code": 503,
+        }
 
     cache_key = (round(latitude, 4), round(longitude, 4))
     now = time.time()
@@ -974,6 +1354,67 @@ def fetch_live_weather_internal(latitude: float, longitude: float) -> Dict[str, 
     return {}
 
 
+def _empty_user_context(selected_loc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Create a clean, isolated context structure for users without a mandatory farm profile."""
+    loc_data = selected_loc if isinstance(selected_loc, dict) else {}
+    return {
+        "farm_id": None,
+        "location": {
+            "latitude": loc_data.get("latitude"),
+            "longitude": loc_data.get("longitude"),
+            "place_name": loc_data.get("place_name"),
+            "locality": loc_data.get("locality"),
+            "district": loc_data.get("district"),
+            "state": loc_data.get("state"),
+            "country": loc_data.get("country"),
+            "source": loc_data.get("source") or ("Optional Location" if loc_data.get("latitude") is not None else None),
+            "last_updated": loc_data.get("last_updated"),
+        },
+        "crop": {
+            "name": None,
+            "variety": None,
+            "growth_stage": None,
+            "area_acres": None,
+            "planting_date": None,
+            "irrigation_method": None,
+            "soil_type": None,
+        },
+        "weather": {},
+        "soil": {},
+        "satellite": {},
+        "prediction": {
+            "water_stress": "UNAVAILABLE",
+            "disease_risk": "UNAVAILABLE",
+            "confidence": "Rule-based ICAR biophysical model",
+        },
+    }
+
+
+def _resolve_effective_coords(farmer_id: Optional[int], farm: Optional[Dict[str, Any]] = None) -> Tuple[Optional[float], Optional[float], Dict[str, Any]]:
+    """Resolve coordinates from farm -> authenticated session optional location -> global fallback (unauth only)."""
+    if farm and farm.get("latitude") is not None and farm.get("longitude") is not None:
+        return float(farm["latitude"]), float(farm["longitude"]), {
+            "latitude": float(farm["latitude"]),
+            "longitude": float(farm["longitude"]),
+            "place_name": farm.get("place_name"),
+            "locality": farm.get("locality"),
+            "district": farm.get("district"),
+            "state": farm.get("state"),
+            "country": farm.get("country", "India"),
+            "source": "Farm Profile",
+            "last_updated": farm.get("updated_at"),
+        }
+    if farmer_id:
+        sel = session.get("selected_location")
+        if isinstance(sel, dict) and sel.get("latitude") is not None and sel.get("longitude") is not None:
+            return float(sel["latitude"]), float(sel["longitude"]), sel
+        return None, None, {}
+    active_loc = ACTIVE_FARM_CONTEXT.get("location", {})
+    if active_loc.get("latitude") is not None and active_loc.get("longitude") is not None:
+        return float(active_loc["latitude"]), float(active_loc["longitude"]), active_loc
+    return None, None, {}
+
+
 @app.get("/api/weather")
 @app.get("/api/weather/current")
 def get_weather():
@@ -981,10 +1422,12 @@ def get_weather():
     longitude_raw = request.args.get("lon")
 
     if (latitude_raw is None or str(latitude_raw).strip() == "") or (longitude_raw is None or str(longitude_raw).strip() == ""):
-        active_loc = ACTIVE_FARM_CONTEXT.get("location", {})
-        if active_loc.get("latitude") is not None and active_loc.get("longitude") is not None:
-            latitude_raw = active_loc["latitude"]
-            longitude_raw = active_loc["longitude"]
+        farmer_id = session.get("farmer_id")
+        farm = _resolve_active_farm(farmer_id) if farmer_id else None
+        eff_lat, eff_lon, _ = _resolve_effective_coords(farmer_id, farm)
+        if eff_lat is not None and eff_lon is not None:
+            latitude_raw = eff_lat
+            longitude_raw = eff_lon
         else:
             if latitude_raw is None or str(latitude_raw).strip() == "":
                 return weather_error("Latitude is required")
@@ -1013,6 +1456,112 @@ def get_weather():
     return jsonify(result)
 
 
+FORECAST_CACHE: Dict[Tuple[float, float], Tuple[float, Dict[str, Any]]] = {}
+FORECAST_CACHE_TTL_SECONDS = 900  # 15 minutes
+
+
+@app.get("/api/weather/forecast")
+def get_weather_forecast():
+    """Fetch real 5-day / 3-hour meteorological forecast from OpenWeather API."""
+    latitude_raw = request.args.get("lat")
+    longitude_raw = request.args.get("lon")
+
+    if not latitude_raw or not longitude_raw:
+        farmer_id = session.get("farmer_id")
+        farm = _resolve_active_farm(farmer_id) if farmer_id else None
+        eff_lat, eff_lon, _ = _resolve_effective_coords(farmer_id, farm)
+        latitude_raw = eff_lat
+        longitude_raw = eff_lon
+
+    try:
+        latitude = float(latitude_raw)
+        longitude = float(longitude_raw)
+    except (TypeError, ValueError):
+        return weather_error("Valid latitude and longitude are required for weather forecast.", 400)
+
+    if BACKEND_ENV_PATH.exists():
+        load_dotenv(dotenv_path=BACKEND_ENV_PATH, override=False)
+    api_key = os.getenv("OPENWEATHER_API_KEY", "").strip() or API_KEY
+    if not api_key:
+        return weather_error("OpenWeather API key is not configured.", 503)
+
+    cache_key = (round(latitude, 4), round(longitude, 4))
+    now = time.time()
+    if cache_key in FORECAST_CACHE:
+        c_time, c_data = FORECAST_CACHE[cache_key]
+        if now - c_time < FORECAST_CACHE_TTL_SECONDS:
+            return jsonify(c_data), 200
+
+    try:
+        res = requests.get(
+            "https://api.openweathermap.org/data/2.5/forecast",
+            params={"lat": latitude, "lon": longitude, "appid": api_key, "units": "metric"},
+            timeout=12,
+        )
+        if res.status_code != 200:
+            return weather_error(f"OpenWeather forecast returned status {res.status_code}", res.status_code)
+
+        raw = res.json()
+        entries = raw.get("list") or []
+        daily_buckets: Dict[str, Dict[str, Any]] = {}
+        for item in entries:
+            dt_txt = item.get("dt_txt") or ""
+            day_key = dt_txt.split(" ")[0]
+            if not day_key:
+                continue
+            main = item.get("main") or {}
+            weather_info = (item.get("weather") or [{}])[0]
+            pop = float(item.get("pop", 0) or 0)
+            rain_3h = float((item.get("rain") or {}).get("3h", 0) or 0)
+            temp_min = main.get("temp_min")
+            temp_max = main.get("temp_max")
+            if day_key not in daily_buckets:
+                daily_buckets[day_key] = {
+                    "date": day_key,
+                    "temps_min": [],
+                    "temps_max": [],
+                    "pops": [],
+                    "rain_mm": 0.0,
+                    "conditions": [],
+                }
+            b = daily_buckets[day_key]
+            if temp_min is not None:
+                b["temps_min"].append(float(temp_min))
+            if temp_max is not None:
+                b["temps_max"].append(float(temp_max))
+            b["pops"].append(pop)
+            b["rain_mm"] += rain_3h
+            if weather_info.get("main"):
+                b["conditions"].append(weather_info.get("main"))
+
+        days = []
+        for day_key in sorted(daily_buckets.keys())[:5]:
+            b = daily_buckets[day_key]
+            cond = max(set(b["conditions"]), key=b["conditions"].count) if b["conditions"] else "Clear"
+            days.append({
+                "date": day_key,
+                "temp_max": round(max(b["temps_max"]), 1) if b["temps_max"] else None,
+                "temp_min": round(min(b["temps_min"]), 1) if b["temps_min"] else None,
+                "rain_prob_pct": int(round(max(b["pops"]) * 100)) if b["pops"] else 0,
+                "rain_mm": round(b["rain_mm"], 1),
+                "condition": cond,
+            })
+
+        payload = {
+            "success": True,
+            "source": "OpenWeather 5-Day / 3-Hour Forecast API",
+            "latitude": round(latitude, 6),
+            "longitude": round(longitude, 6),
+            "days": days,
+            "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        FORECAST_CACHE[cache_key] = (now, payload)
+        return jsonify(payload), 200
+    except Exception as exc:
+        app.logger.warning(f"Forecast fetch error: {exc}")
+        return weather_error(f"Unable to load weather forecast: {exc}", 503)
+
+
 # -----------------------------------------------------------------------------
 # Central Farm Context Endpoint (Single Source of Truth)
 # -----------------------------------------------------------------------------
@@ -1028,11 +1577,16 @@ def farm_context_endpoint():
     global ACTIVE_FARM_CONTEXT
 
     farmer_id = session.get("farmer_id")
-    current_farm = db.get_farm_by_farmer_id(farmer_id) if farmer_id else None
+    current_farm = _resolve_active_farm(farmer_id) if farmer_id else None
 
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
         incoming = data.get("farm_context") if "farm_context" in data and isinstance(data["farm_context"], dict) else data
+        req_farm_id = data.get("farm_id") or incoming.get("farm_id")
+        if farmer_id and req_farm_id:
+            resolved = _resolve_active_farm(farmer_id, req_farm_id)
+            if resolved:
+                current_farm = resolved
 
         # Coordinate validation if incoming provides location coordinates
         inc_loc = incoming.get("location") if isinstance(incoming.get("location"), dict) else incoming
@@ -1056,17 +1610,20 @@ def farm_context_endpoint():
         crop = sanitized.get("crop", {})
         save_lat = loc.get("latitude")
         save_lon = loc.get("longitude")
+        raw_boundary = inc_loc.get("boundary") if isinstance(inc_loc, dict) else None
+        boundary_str = json.dumps(raw_boundary) if raw_boundary is not None else None
 
         if farmer_id and current_farm:
             db.create_or_update_farm(
                 farmer_id=farmer_id,
-                farm_name=current_farm.get("farm_name") or "My Farm",
+                farm_id=current_farm["id"],
+                farm_name=incoming.get("farm_name") or current_farm.get("farm_name"),
                 latitude=save_lat if save_lat is not None else current_farm.get("latitude"),
                 longitude=save_lon if save_lon is not None else current_farm.get("longitude"),
-                crop=crop.get("name") or current_farm.get("crop", "Rice (Paddy)"),
-                crop_variety=crop.get("variety") or current_farm.get("crop_variety"),
-                growth_stage=crop.get("growth_stage") or current_farm.get("growth_stage"),
-                farm_area=crop.get("area_acres") or current_farm.get("farm_area", 1.0),
+                crop=crop.get("name") or current_farm.get("crop"),
+                crop_variety=crop.get("variety") if crop.get("variety") is not None else current_farm.get("crop_variety"),
+                growth_stage=crop.get("growth_stage") if crop.get("growth_stage") is not None else current_farm.get("growth_stage"),
+                farm_area=crop.get("area_acres") or current_farm.get("farm_area"),
                 place_name=loc.get("place_name") or current_farm.get("place_name"),
                 locality=loc.get("locality") or current_farm.get("locality"),
                 district=loc.get("district") or current_farm.get("district"),
@@ -1075,53 +1632,83 @@ def farm_context_endpoint():
                 planting_date=crop.get("planting_date") or current_farm.get("planting_date"),
                 irrigation_method=crop.get("irrigation_method") or current_farm.get("irrigation_method"),
                 soil_type=crop.get("soil_type") or current_farm.get("soil_type"),
+                season=crop.get("season") or current_farm.get("season"),
+                expected_harvest_date=crop.get("expected_harvest_date") or crop.get("expected_harvesting_date") or current_farm.get("expected_harvest_date"),
+                boundary_json=boundary_str,
             )
-            current_farm = db.get_farm_by_farmer_id(farmer_id)
+            current_farm = db.get_farm_by_id(farmer_id, current_farm["id"])
+        elif farmer_id and save_lat is not None and save_lon is not None:
+            session["selected_location"] = {
+                "latitude": float(save_lat),
+                "longitude": float(save_lon),
+                "place_name": loc.get("place_name") or f"Location ({float(save_lat):.4f}, {float(save_lon):.4f})",
+                "locality": loc.get("locality"),
+                "district": loc.get("district"),
+                "state": loc.get("state"),
+                "country": loc.get("country") or "India",
+                "source": loc.get("source") or "Optional Location",
+                "last_updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            }
 
-        # Merge fields into in-memory fallback
-        for sec, vals in sanitized.items():
-            if isinstance(vals, dict):
-                if sec not in ACTIVE_FARM_CONTEXT or not isinstance(ACTIVE_FARM_CONTEXT[sec], dict):
-                    ACTIVE_FARM_CONTEXT[sec] = {}
-                for k, v in vals.items():
-                    if v is not None:
-                        ACTIVE_FARM_CONTEXT[sec][k] = v
-            elif vals is not None:
-                ACTIVE_FARM_CONTEXT[sec] = vals
+        # Merge fields into in-memory fallback (only when unauthenticated)
+        if not farmer_id:
+            for sec, vals in sanitized.items():
+                if isinstance(vals, dict):
+                    if sec not in ACTIVE_FARM_CONTEXT or not isinstance(ACTIVE_FARM_CONTEXT[sec], dict):
+                        ACTIVE_FARM_CONTEXT[sec] = {}
+                    for k, v in vals.items():
+                        if v is not None:
+                            ACTIVE_FARM_CONTEXT[sec][k] = v
+                elif vals is not None:
+                    ACTIVE_FARM_CONTEXT[sec] = vals
 
     # Build context from current_farm if farmer is authenticated
     if current_farm:
         lat = current_farm.get("latitude")
         lon = current_farm.get("longitude")
         if lat is None or lon is None or not (-90.0 <= float(lat) <= 90.0 and -180.0 <= float(lon) <= 180.0):
-            lat, lon = FARM_LATITUDE, FARM_LONGITUDE
+            lat, lon = None, None
         else:
             lat = float(lat)
             lon = float(lon)
 
+        parsed_boundary = None
+        if current_farm.get("boundary_json"):
+            try:
+                parsed_boundary = json.loads(current_farm["boundary_json"])
+            except Exception:
+                parsed_boundary = None
+
         ctx = {
             "farm_id": f"FARM-{current_farm['id']:03d}",
+            "farm_db_id": current_farm["id"],
+            "farm_name": current_farm.get("farm_name"),
             "location": {
                 "latitude": lat,
                 "longitude": lon,
-                "place_name": current_farm.get("place_name") or ACTIVE_FARM_CONTEXT["location"].get("place_name"),
-                "locality": current_farm.get("locality") or ACTIVE_FARM_CONTEXT["location"].get("locality"),
-                "district": current_farm.get("district") or ACTIVE_FARM_CONTEXT["location"].get("district"),
-                "state": current_farm.get("state") or ACTIVE_FARM_CONTEXT["location"].get("state"),
+                "place_name": current_farm.get("place_name"),
+                "locality": current_farm.get("locality"),
+                "district": current_farm.get("district"),
+                "state": current_farm.get("state"),
                 "country": current_farm.get("country", "India"),
-                "source": ACTIVE_FARM_CONTEXT["location"].get("source", "Farmer Farm Profile"),
-                "accuracy": ACTIVE_FARM_CONTEXT["location"].get("accuracy"),
-                "accuracy_m": ACTIVE_FARM_CONTEXT["location"].get("accuracy_m", ACTIVE_FARM_CONTEXT["location"].get("accuracy")),
-                "last_updated": ACTIVE_FARM_CONTEXT["location"].get("last_updated"),
-                "updated_at": ACTIVE_FARM_CONTEXT["location"].get("updated_at", ACTIVE_FARM_CONTEXT["location"].get("last_updated")),
-                "location_revision": ACTIVE_FARM_CONTEXT["location"].get("location_revision", FARM_LOCATION_REVISION),
+                "boundary": parsed_boundary,
+                "source": "Farmer Farm Profile",
+                "accuracy": None,
+                "accuracy_m": None,
+                "last_updated": current_farm.get("updated_at"),
+                "updated_at": current_farm.get("updated_at"),
+                "location_revision": FARM_LOCATION_REVISION,
             },
             "crop": {
-                "name": current_farm.get("crop", "Rice (Paddy)"),
-                "variety": current_farm.get("crop_variety", "IR64"),
-                "growth_stage": current_farm.get("growth_stage", "Flowering Stage"),
-                "area_acres": current_farm.get("farm_area", 1.0),
+                "name": current_farm.get("crop"),
+                "variety": current_farm.get("crop_variety"),
+                "growth_stage": current_farm.get("growth_stage"),
+                "area_acres": current_farm.get("farm_area"),
                 "planting_date": current_farm.get("planting_date"),
+                "sowing_date": current_farm.get("planting_date"),
+                "season": current_farm.get("season"),
+                "expected_harvesting_date": current_farm.get("expected_harvest_date"),
+                "expected_harvest_date": current_farm.get("expected_harvest_date"),
                 "irrigation_method": current_farm.get("irrigation_method"),
                 "soil_type": current_farm.get("soil_type"),
             },
@@ -1135,8 +1722,11 @@ def farm_context_endpoint():
             },
         }
     else:
-        ctx = copy.deepcopy(ACTIVE_FARM_CONTEXT)
-        apply_project_farm_location(ctx)
+        if farmer_id:
+            ctx = _empty_user_context(session.get("selected_location"))
+        else:
+            ctx = copy.deepcopy(ACTIVE_FARM_CONTEXT)
+            apply_project_farm_location(ctx)
         lat = ctx["location"].get("latitude")
         lon = ctx["location"].get("longitude")
         if lat is not None:
@@ -1161,40 +1751,123 @@ def farm_context_endpoint():
             for k, v in w.items():
                 ctx["weather"][k] = v
 
-        # Soil
+        # Soil (prefer latest DB soil measurement for this farm, else coordinate cache)
         soil_key = (round(lat, 4), round(lon, 4), "0-5cm")
-        if soil_key in SOIL_CACHE:
+        if current_farm:
+            db_soils = db.get_farm_soil_measurements(current_farm["id"], limit=5)
+            if db_soils:
+                latest_s = db_soils[0]
+                ctx["soil"]["ph"] = latest_s.get("ph")
+                ctx["soil"]["moisture"] = latest_s.get("moisture")
+                ctx["soil"]["soil_type"] = latest_s.get("texture_class")
+                ctx["soil"]["nitrogen"] = latest_s.get("nitrogen")
+                ctx["soil"]["organic_carbon"] = latest_s.get("organic_carbon")
+                ctx["soil"]["sand"] = latest_s.get("sand")
+                ctx["soil"]["silt"] = latest_s.get("silt")
+                ctx["soil"]["clay"] = latest_s.get("clay")
+                ctx["soil"]["cec"] = latest_s.get("cec")
+                ctx["soil"]["bulk_density"] = latest_s.get("bulk_density")
+                ctx["soil"]["source"] = latest_s.get("source_name")
+                ctx["soil"]["timestamp"] = latest_s.get("collected_at")
+        if not ctx["soil"] and soil_key in SOIL_CACHE:
             _, c_soil = SOIL_CACHE[soil_key]
             s_data = c_soil.get("soil", {})
             ctx["soil"]["ph"] = s_data.get("ph")
             ctx["soil"]["moisture"] = s_data.get("water_content")
             ctx["soil"]["soil_type"] = c_soil.get("texture_class")
-            ctx["soil"]["nitrogen"] = s_data.get("nitrogen")
+            ctx["soil"]["nitrogen"] = s_data.get("total_nitrogen")
             ctx["soil"]["organic_carbon"] = s_data.get("organic_carbon")
+            ctx["soil"]["sand"] = s_data.get("sand")
+            ctx["soil"]["silt"] = s_data.get("silt")
+            ctx["soil"]["clay"] = s_data.get("clay")
+            ctx["soil"]["cec"] = s_data.get("cec")
+            ctx["soil"]["bulk_density"] = s_data.get("bulk_density")
             ctx["soil"]["source"] = "ISRIC SoilGrids 2.0"
-            ctx["soil"]["timestamp"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            ctx["soil"]["timestamp"] = c_soil.get("retrieved_at")
 
-        # Satellite
+        # Satellite (prefer DB observation for this farm, else coordinate cache)
         sat_key = (round(lat, 4), round(lon, 4), 30.0)
-        if sat_key in NDVI_CACHE:
+        if current_farm:
+            db_sats = db.get_farm_satellite_observations(current_farm["id"], limit=1)
+            if db_sats:
+                ls = db_sats[0]
+                ctx["satellite"]["ndvi"] = ls.get("ndvi")
+                ctx["satellite"]["B04"] = ls.get("red_reflectance")
+                ctx["satellite"]["B08"] = ls.get("nir_reflectance")
+                ctx["satellite"]["acquisition_date"] = ls.get("acquisition_date")
+                ctx["satellite"]["cloud_cover"] = ls.get("cloud_percentage")
+                ctx["satellite"]["vegetation_status"] = ls.get("vegetation_condition")
+                ctx["satellite"]["source"] = ls.get("source") or "Sentinel-2 Level-2A"
+        if not ctx["satellite"] and sat_key in NDVI_CACHE:
             _, c_ndvi = NDVI_CACHE[sat_key]
             ctx["satellite"]["ndvi"] = c_ndvi.get("ndvi")
+            ctx["satellite"]["B04"] = c_ndvi.get("red_reflectance")
+            ctx["satellite"]["B08"] = c_ndvi.get("nir_reflectance")
             ctx["satellite"]["acquisition_date"] = c_ndvi.get("acquisition_date")
+            ctx["satellite"]["cloud_cover"] = c_ndvi.get("cloud_percentage")
             ctx["satellite"]["vegetation_status"] = c_ndvi.get("vegetation_condition")
             ctx["satellite"]["source"] = "Sentinel-2 Level-2A"
 
+    # Latest disease observation from DB (farm-scoped if farm exists, else latest user scan)
+    disease_obs = None
+    if farmer_id:
+        hist = (
+            db.get_farmer_disease_history(farmer_id, limit=1, farm_id=current_farm["id"])
+            if current_farm
+            else db.get_farmer_disease_history(farmer_id, limit=1)
+        )
+        if hist:
+            d = hist[0]
+            conf_val = float(d.get("confidence") or 0.0)
+            pred_name = d.get("prediction")
+            if pred_name and pred_name != "Unknown":
+                disease_obs = {
+                    "disease": pred_name,
+                    "crop": d.get("crop_name") or "Rice",
+                    "confidence": conf_val,
+                    "confidence_percentage": round(conf_val * 100.0, 1),
+                    "is_healthy": pred_name.lower() == "healthy",
+                    "model_name": d.get("model_name") or "rice_disease_mobilenet_v2",
+                    "model_version": d.get("model_version") or "v1",
+                    "timestamp": d.get("created_at"),
+                    "source": "Image Model Observation",
+                }
+
     sanitized = sanitize_farm_context(ctx)
-    apply_project_farm_location(sanitized)
+    if not farmer_id:
+        apply_project_farm_location(sanitized)
+    if current_farm:
+        sanitized["farm_db_id"] = current_farm["id"]
+        sanitized["farm_name"] = current_farm.get("farm_name")
+        if ctx["location"].get("boundary") is not None:
+            sanitized["location"]["boundary"] = ctx["location"]["boundary"]
+    if disease_obs:
+        sanitized["disease_observation"] = disease_obs
+        sanitized["disease"] = {
+            "condition": disease_obs["disease"],
+            "confidence": disease_obs["confidence"],
+            "source": disease_obs["source"],
+        }
+
     sanitized["provenance"] = get_data_provenance(sanitized)
+    has_location = bool(
+        sanitized.get("location", {}).get("latitude") is not None
+        and sanitized.get("location", {}).get("longitude") is not None
+    )
     return jsonify({
         "success": True,
-        "farm_id": sanitized.get("farm_id") or "FARM-001",
+        "configured": bool(current_farm),
+        "has_location": has_location,
+        "farm_id": sanitized.get("farm_id"),
+        "farm_db_id": current_farm["id"] if current_farm else None,
+        "farm_name": current_farm.get("farm_name") if current_farm else None,
         "location": sanitized.get("location", {}),
         "crop": sanitized.get("crop", {}),
         "weather": sanitized.get("weather", {}),
         "soil": sanitized.get("soil", {}),
         "satellite": sanitized.get("satellite", {}),
         "prediction": sanitized.get("prediction", {}),
+        "disease_observation": disease_obs,
         "farm_context": sanitized,
         "provenance": sanitized["provenance"],
         "location_revision": sanitized.get("location", {}).get("location_revision", FARM_LOCATION_REVISION),
@@ -1252,12 +1925,10 @@ def update_farm_location_endpoint():
         accuracy = None
 
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-    # Update in-memory active context with Section 3 schema
-    ACTIVE_FARM_CONTEXT["location"].update({
+    new_loc_obj = {
         "latitude": lat,
         "longitude": lon,
-        "place_name": place_name or f"Farm ({lat:.4f}, {lon:.4f})",
+        "place_name": place_name or f"Location ({lat:.4f}, {lon:.4f})",
         "locality": locality,
         "district": district,
         "state": state,
@@ -1268,68 +1939,74 @@ def update_farm_location_endpoint():
         "last_updated": now_iso,
         "updated_at": now_iso,
         "location_revision": FARM_LOCATION_REVISION,
-    })
+    }
     if "boundary" in loc_data and loc_data["boundary"] is not None:
-        ACTIVE_FARM_CONTEXT["location"]["boundary"] = loc_data["boundary"]
+        new_loc_obj["boundary"] = loc_data["boundary"]
 
-    # Invalidate stale telemetry immediately in ACTIVE_FARM_CONTEXT
-    ACTIVE_FARM_CONTEXT["weather"] = {
-        "temperature": None,
-        "humidity": None,
-        "rainfall": None,
-        "wind_speed": None,
-        "pressure": None,
-        "weather_condition": None,
-        "timestamp": None,
-        "source": "OpenWeather",
-        "status": "pending",
-    }
-    ACTIVE_FARM_CONTEXT["soil"] = {
-        "soil_type": None,
-        "ph": None,
-        "moisture": None,
-        "nitrogen": None,
-        "organic_carbon": None,
-        "source": "ISRIC SoilGrids 2.0",
-        "timestamp": None,
-        "status": "pending",
-    }
-    ACTIVE_FARM_CONTEXT["satellite"] = {
-        "ndvi": None,
-        "B04": None,
-        "B08": None,
-        "red_band": None,
-        "nir_band": None,
-        "red_reflectance": None,
-        "nir_reflectance": None,
-        "acquisition_date": None,
-        "cloud_cover": None,
-        "vegetation_status": None,
-        "source": "Sentinel-2 Level-2A",
-        "status": "pending",
-    }
-    ACTIVE_FARM_CONTEXT["prediction"] = {
-        "water_stress": "UNAVAILABLE",
-        "disease_risk": "UNAVAILABLE",
-        "yield": "Unavailable",
-        "confidence": "Deterministic Biophysical Model",
-        "model_name": "Biophysical Risk Assessment Engine",
-    }
-
-    # Persist for authenticated user
     farmer_id = session.get("farmer_id")
-    if farmer_id:
-        current_farm = db.get_farm_by_farmer_id(farmer_id)
+    response_ctx = _empty_user_context(new_loc_obj) if farmer_id else ACTIVE_FARM_CONTEXT
+
+    if not farmer_id:
+        # Update in-memory context only for unauthenticated sessions
+        ACTIVE_FARM_CONTEXT["location"].update(new_loc_obj)
+        ACTIVE_FARM_CONTEXT["weather"] = {
+            "temperature": None,
+            "humidity": None,
+            "rainfall": None,
+            "wind_speed": None,
+            "pressure": None,
+            "weather_condition": None,
+            "timestamp": None,
+            "source": "OpenWeather",
+            "status": "pending",
+        }
+        ACTIVE_FARM_CONTEXT["soil"] = {
+            "soil_type": None,
+            "ph": None,
+            "moisture": None,
+            "nitrogen": None,
+            "organic_carbon": None,
+            "source": "ISRIC SoilGrids 2.0",
+            "timestamp": None,
+            "status": "pending",
+        }
+        ACTIVE_FARM_CONTEXT["satellite"] = {
+            "ndvi": None,
+            "B04": None,
+            "B08": None,
+            "red_band": None,
+            "nir_band": None,
+            "red_reflectance": None,
+            "nir_reflectance": None,
+            "acquisition_date": None,
+            "cloud_cover": None,
+            "vegetation_status": None,
+            "source": "Sentinel-2 Level-2A",
+            "status": "pending",
+        }
+        ACTIVE_FARM_CONTEXT["prediction"] = {
+            "water_stress": "UNAVAILABLE",
+            "disease_risk": "UNAVAILABLE",
+            "yield": "Unavailable",
+            "confidence": "Deterministic Biophysical Model",
+            "model_name": "Biophysical Risk Assessment Engine",
+        }
+        response_ctx = ACTIVE_FARM_CONTEXT
+    else:
+        session["selected_location"] = new_loc_obj
+        current_farm = _resolve_active_farm(farmer_id)
         if current_farm:
+            boundary_json_str = json.dumps(loc_data["boundary"]) if "boundary" in loc_data and loc_data["boundary"] is not None else None
             db.create_or_update_farm(
                 farmer_id=farmer_id,
-                farm_name=current_farm.get("farm_name") or "My Farm",
+                farm_id=current_farm["id"],
+                farm_name=current_farm.get("farm_name"),
                 latitude=lat,
                 longitude=lon,
-                crop=current_farm.get("crop", "Rice (Paddy)"),
+                crop=current_farm.get("crop"),
                 crop_variety=current_farm.get("crop_variety"),
                 growth_stage=current_farm.get("growth_stage"),
-                farm_area=current_farm.get("farm_area", 1.0),
+                farm_area=current_farm.get("farm_area"),
                 place_name=place_name or current_farm.get("place_name"),
                 locality=locality or current_farm.get("locality"),
                 district=district or current_farm.get("district"),
@@ -1338,6 +2015,9 @@ def update_farm_location_endpoint():
                 planting_date=current_farm.get("planting_date"),
                 irrigation_method=current_farm.get("irrigation_method"),
                 soil_type=current_farm.get("soil_type"),
+                season=current_farm.get("season"),
+                expected_harvest_date=current_farm.get("expected_harvest_date"),
+                boundary_json=boundary_json_str,
             )
 
     # Invalidate old coordinate caches so modules immediately query fresh data
@@ -1347,9 +2027,9 @@ def update_farm_location_endpoint():
 
     return jsonify({
         "success": True,
-        "message": "Farm location updated successfully.",
-        "location": ACTIVE_FARM_CONTEXT["location"],
-        "farm_context": ACTIVE_FARM_CONTEXT,
+        "message": "Location updated successfully.",
+        "location": response_ctx["location"],
+        "farm_context": response_ctx,
         "location_revision": FARM_LOCATION_REVISION,
     }), 200
 
@@ -1366,16 +2046,36 @@ def refresh_farm_telemetry():
     SOIL_CACHE.clear()
     NDVI_CACHE.clear()
 
-    active_loc = ACTIVE_FARM_CONTEXT.get("location", {})
-    lat = active_loc.get("latitude")
-    lon = active_loc.get("longitude")
+    farmer_id = session.get("farmer_id")
+    current_farm = _resolve_active_farm(farmer_id) if farmer_id else None
+    lat, lon, _eff_loc = _resolve_effective_coords(farmer_id, current_farm)
+
+    refreshed_ctx = _empty_user_context(session.get("selected_location")) if farmer_id else copy.deepcopy(ACTIVE_FARM_CONTEXT)
+    if current_farm:
+        refreshed_ctx["farm_id"] = f"FARM-{current_farm['id']:03d}"
+        refreshed_ctx["location"] = {
+            "latitude": float(lat),
+            "longitude": float(lon),
+            "place_name": current_farm.get("place_name"),
+            "locality": current_farm.get("locality"),
+            "district": current_farm.get("district"),
+            "state": current_farm.get("state"),
+            "country": current_farm.get("country", "India"),
+            "source": "Farmer Farm Profile",
+        }
+        refreshed_ctx["crop"] = {
+            "name": current_farm.get("crop"),
+            "variety": current_farm.get("crop_variety"),
+            "growth_stage": current_farm.get("growth_stage"),
+            "area_acres": current_farm.get("farm_area"),
+        }
 
     if lat is not None and lon is not None:
         try:
             w_res = fetch_weather_data(float(lat), float(lon))
             if w_res and w_res.get("success") and "weather" in w_res:
                 w = w_res["weather"]
-                ACTIVE_FARM_CONTEXT["weather"].update({
+                refreshed_ctx["weather"].update({
                     "temperature": w.get("temperature"),
                     "humidity": w.get("humidity"),
                     "rainfall": w.get("rainfall"),
@@ -1384,68 +2084,102 @@ def refresh_farm_telemetry():
                     "weather_condition": w.get("condition") or w.get("description"),
                     "timestamp": w.get("timestamp"),
                     "source": "OpenWeather",
-                    "status": "updated",
+                    "status": "live",
                 })
         except Exception as e:
             app.logger.warning(f"Refresh weather error: {e}")
 
         try:
-            # Query soil
             s_res = fetch_soil_data_internal(float(lat), float(lon))
             if s_res and s_res.get("success"):
                 s_props = s_res.get("soil", {})
-                ACTIVE_FARM_CONTEXT["soil"].update({
+                refreshed_ctx["soil"].update({
                     "soil_type": s_res.get("texture_class"),
                     "ph": s_props.get("ph"),
                     "moisture": s_props.get("water_content"),
-                    "nitrogen": s_props.get("nitrogen"),
+                    "nitrogen": s_props.get("total_nitrogen"),
                     "organic_carbon": s_props.get("organic_carbon"),
                     "source": "ISRIC SoilGrids 2.0",
-                    "timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
-                    "status": "updated",
+                    "timestamp": s_res.get("retrieved_at") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "status": "live",
                 })
+                if current_farm:
+                    db.save_soil_measurement(
+                        farm_id=current_farm["id"],
+                        farmer_id=farmer_id,
+                        soil_data={**s_props, "texture_class": s_res.get("texture_class"), "depth": "0-5 cm"},
+                        source_type="external",
+                        source_name="ISRIC SoilGrids 2.0 (250m Modelled)",
+                        collected_at=s_res.get("retrieved_at"),
+                    )
         except Exception as e:
             app.logger.warning(f"Refresh soil error: {e}")
 
         try:
-            # Query Sentinel-2 STAC
-            sat_item = search_sentinel2_stac(float(lat), float(lon), max_cloud=40.0)
+            sat_item = search_sentinel2_item(float(lat), float(lon), max_cloud=30.0)
             if sat_item:
                 item_id = sat_item.get("id")
-                sat_pt = fetch_sentinel2_point(item_id, float(lat), float(lon))
+                token = get_planetary_computer_sas_token()
+                sat_pt = fetch_sentinel2_point(item_id, float(lat), float(lon), token=token)
                 if sat_pt:
-                    ACTIVE_FARM_CONTEXT["satellite"].update({
-                        "ndvi": sat_pt.get("ndvi"),
+                    ndvi_val = sat_pt.get("ndvi")
+                    acq_dt = sat_item.get("properties", {}).get("datetime", "")
+                    acq_date = acq_dt.split("T")[0] if acq_dt else None
+                    veg_cond = classify_vegetation_condition(ndvi_val)
+                    cloud_pct = sat_item.get("properties", {}).get("eo:cloud_cover")
+                    refreshed_ctx["satellite"].update({
+                        "ndvi": ndvi_val,
                         "B04": sat_pt.get("red"),
                         "B08": sat_pt.get("nir"),
-                        "acquisition_date": sat_item.get("properties", {}).get("datetime", "")[:10],
-                        "cloud_cover": sat_item.get("properties", {}).get("eo:cloud_cover"),
-                        "vegetation_status": "Vigorous Green Biomass" if sat_pt.get("ndvi", 0) > 0.5 else "Moderate Biomass",
+                        "acquisition_date": acq_date,
+                        "cloud_cover": cloud_pct,
+                        "vegetation_status": veg_cond,
                         "source": "Sentinel-2 Level-2A",
-                        "status": "updated",
+                        "status": "live",
                     })
+                    if current_farm:
+                        db.save_satellite_observation(
+                            farm_id=current_farm["id"],
+                            farmer_id=farmer_id,
+                            obs={
+                                "item_id": item_id,
+                                "ndvi": ndvi_val,
+                                "red_reflectance": sat_pt.get("red"),
+                                "nir_reflectance": sat_pt.get("nir"),
+                                "acquisition_date": acq_date,
+                                "acquisition_datetime": acq_dt,
+                                "cloud_percentage": cloud_pct,
+                                "vegetation_condition": veg_cond,
+                                "samples_count": 1,
+                                "bbox_json": json.dumps(sat_item.get("bbox")) if sat_item.get("bbox") else None,
+                            },
+                        )
         except Exception as e:
             app.logger.warning(f"Refresh satellite error: {e}")
 
-    risk_data = calculate_farm_risks(ACTIVE_FARM_CONTEXT)
-    ACTIVE_FARM_CONTEXT["prediction"] = {
+    risk_data = calculate_farm_risks(refreshed_ctx)
+    if current_farm:
+        db.save_risk_assessment(current_farm["id"], farmer_id, risk_data)
+    refreshed_ctx["prediction"] = {
         "water_stress": risk_data.get("risks", {}).get("irrigation_risk", "UNAVAILABLE"),
         "disease_risk": risk_data.get("risks", {}).get("disease_risk", "UNAVAILABLE"),
-        "yield": "Normal Yield Expected",
+        "assessment_status": risk_data.get("assessment_status"),
         "confidence": "Deterministic Biophysical Model",
         "model_name": "Biophysical Risk Assessment Engine",
     }
 
     return jsonify({
         "success": True,
-        "location": ACTIVE_FARM_CONTEXT["location"],
-        "crop": ACTIVE_FARM_CONTEXT["crop"],
-        "weather": ACTIVE_FARM_CONTEXT["weather"],
-        "soil": ACTIVE_FARM_CONTEXT["soil"],
-        "satellite": ACTIVE_FARM_CONTEXT["satellite"],
-        "prediction": ACTIVE_FARM_CONTEXT["prediction"],
+        "farm_id": refreshed_ctx.get("farm_id"),
+        "location": refreshed_ctx["location"],
+        "crop": refreshed_ctx["crop"],
+        "weather": refreshed_ctx["weather"],
+        "soil": refreshed_ctx["soil"],
+        "satellite": refreshed_ctx["satellite"],
+        "prediction": refreshed_ctx["prediction"],
+        "risk_assessment": risk_data,
         "location_revision": FARM_LOCATION_REVISION,
-        "farm_context": ACTIVE_FARM_CONTEXT,
+        "farm_context": refreshed_ctx,
     }), 200
 
 
@@ -1604,12 +2338,14 @@ def fetch_soil_data_internal(latitude: float, longitude: float, depth: str = "0-
     payload = {
         "success": True,
         "source": "ISRIC SoilGrids 2.0 (OGC WCS)",
+        "source_type": "external",
         "data_type": "Modelled Spatial Soil Predictions",
         "spatial_resolution": "~250 m",
         "latitude": round(latitude, 6),
         "longitude": round(longitude, 6),
         "depth": "0-5 cm",
         "texture_class": texture_class,
+        "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "soil": {
             "ph": ph_val,
             "organic_carbon": soc_val,
@@ -1623,7 +2359,7 @@ def fetch_soil_data_internal(latitude: float, longitude: float, depth: str = "0-
             "water_content_definition": "Volumetric water content at 33 kPa suction (Field Capacity)",
         },
         "properties_detail": soil_properties,
-        "disclaimer": "SoilGrids provides modelled soil information at 250m resolution. Total nitrogen represents whole-soil chemical reserve, not immediate synthetic fertilizer availability (NPK).",
+        "disclaimer": "ISRIC SoilGrids provides spatially modelled predictions at ~250m resolution. Soil temperature, EC, available phosphorus (P), and available potassium (K) require direct field sensors or laboratory soil testing.",
     }
 
     SOIL_CACHE[cache_key] = (now, payload)
@@ -1634,18 +2370,21 @@ def fetch_soil_data_internal(latitude: float, longitude: float, depth: str = "0-
 @app.get("/api/soil/current")
 def get_soil():
     """
-    Endpoint to retrieve modelled spatial soil data from ISRIC SoilGrids 2.0 (OGC WCS).
+    Endpoint to retrieve modelled spatial soil data from ISRIC SoilGrids 2.0 (OGC WCS)
+    merged with any farmer/sensor measured soil records in SQLite for the active farm.
     """
     latitude_raw = request.args.get("lat")
     longitude_raw = request.args.get("lon")
     depth = request.args.get("depth", "0-5cm")
 
-    if request.path == "/api/soil/current" or request.path.endswith("/current"):
-        if (latitude_raw is None or str(latitude_raw).strip() == "") or (longitude_raw is None or str(longitude_raw).strip() == ""):
-            active_loc = ACTIVE_FARM_CONTEXT.get("location", {})
-            if active_loc.get("latitude") is not None and active_loc.get("longitude") is not None:
-                latitude_raw = active_loc["latitude"]
-                longitude_raw = active_loc["longitude"]
+    farmer_id = session.get("farmer_id")
+    current_farm = _resolve_active_farm(farmer_id) if farmer_id else None
+
+    if (latitude_raw is None or str(latitude_raw).strip() == "") or (longitude_raw is None or str(longitude_raw).strip() == ""):
+        eff_lat, eff_lon, _ = _resolve_effective_coords(farmer_id, current_farm)
+        if eff_lat is not None and eff_lon is not None:
+            latitude_raw = eff_lat
+            longitude_raw = eff_lon
 
     if latitude_raw is None or str(latitude_raw).strip() == "":
         return jsonify({"success": False, "error": "Latitude is required."}), 400
@@ -1663,9 +2402,99 @@ def get_soil():
     if not (-180 <= longitude <= 180):
         return jsonify({"success": False, "error": "Longitude must be between -180 and 180."}), 400
 
-    payload = fetch_soil_data_internal(latitude, longitude, depth)
-    status_code = 200 if payload.get("success") else 503
-    return jsonify(payload), status_code
+    payload = copy.deepcopy(fetch_soil_data_internal(latitude, longitude, depth))
+
+    # Persist external SoilGrids snapshot for active farm & merge any measured sensor/lab records
+    measured_record = None
+    if current_farm:
+        if payload.get("success"):
+            s_data = payload.get("soil", {})
+            db.save_soil_measurement(
+                farm_id=current_farm["id"],
+                farmer_id=farmer_id,
+                soil_data={**s_data, "texture_class": payload.get("texture_class"), "depth": payload.get("depth", "0-5 cm")},
+                source_type="external",
+                source_name="ISRIC SoilGrids 2.0 (OGC WCS)",
+                collected_at=payload.get("retrieved_at"),
+            )
+        measured_rows = db.get_farm_soil_measurements(current_farm["id"], limit=1, source_type="measured")
+        if measured_rows:
+            measured_record = measured_rows[0]
+
+    if payload.get("success") or measured_record:
+        if not payload.get("success") and measured_record:
+            payload = {
+                "success": True,
+                "source": measured_record.get("source_name") or "Field / Lab Measurement",
+                "source_type": "measured",
+                "data_type": "Field / Lab Soil Measurement",
+                "latitude": round(latitude, 6),
+                "longitude": round(longitude, 6),
+                "depth": measured_record.get("depth") or "0-15 cm",
+                "texture_class": measured_record.get("texture_class"),
+                "retrieved_at": measured_record.get("collected_at"),
+                "soil": {},
+            }
+        soil_block = payload.setdefault("soil", {})
+        # Measured overrides / supplements external SoilGrids where genuinely recorded
+        measured_fields = {}
+        if measured_record:
+            for k in ("ph", "moisture", "soil_temperature", "ec", "organic_carbon", "nitrogen", "phosphorus", "potassium", "cec", "bulk_density", "sand", "silt", "clay"):
+                val = measured_record.get(k)
+                if val is not None:
+                    measured_fields[k] = val
+                    target_key = "water_content" if k == "moisture" else ("total_nitrogen" if k == "nitrogen" else k)
+                    soil_block[target_key] = val
+            if measured_record.get("texture_class"):
+                payload["texture_class"] = measured_record["texture_class"]
+
+        payload["farm_id"] = f"FARM-{current_farm['id']:03d}" if current_farm else None
+        payload["measured_record"] = measured_record
+        payload["measured_fields"] = list(measured_fields.keys())
+        return jsonify(payload), 200
+
+    return jsonify(payload), 503
+
+
+@app.route("/api/soil/measurements", methods=["GET", "POST"])
+@login_required
+def soil_measurements_endpoint():
+    """Retrieve or record genuine measured field/lab soil parameters for the active farm."""
+    farmer_id = session.get("farmer_id")
+    farm = _resolve_active_farm(farmer_id)
+    if not farm:
+        return jsonify({"success": False, "error": "No active farm found."}), 404
+
+    if request.method == "GET":
+        rows = db.get_farm_soil_measurements(farm["id"], limit=20)
+        return jsonify({"success": True, "farm_id": farm["id"], "measurements": rows}), 200
+
+    data = request.get_json(silent=True) or {}
+    numeric_keys = ("ph", "moisture", "soil_temperature", "ec", "organic_carbon", "nitrogen", "phosphorus", "potassium", "sand", "silt", "clay", "cec", "bulk_density")
+    cleaned: Dict[str, Any] = {}
+    for k in numeric_keys:
+        if data.get(k) not in (None, ""):
+            try:
+                cleaned[k] = float(data[k])
+            except (TypeError, ValueError):
+                return jsonify({"success": False, "error": f"Invalid numeric value for {k}."}), 400
+    if not cleaned and not data.get("texture_class"):
+        return jsonify({"success": False, "error": "Provide at least one measured soil parameter."}), 400
+
+    cleaned["texture_class"] = (data.get("texture_class") or "").strip() or None
+    cleaned["depth"] = (data.get("depth") or "0-15 cm").strip()
+    source_name = (data.get("source_name") or "Field Sensor / Soil Lab Test").strip()
+    collected_at = (data.get("collected_at") or "").strip() or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    rec_id = db.save_soil_measurement(
+        farm_id=farm["id"],
+        farmer_id=farmer_id,
+        soil_data=cleaned,
+        source_type="measured",
+        source_name=source_name,
+        collected_at=collected_at,
+    )
+    return jsonify({"success": True, "id": rec_id, "farm_id": farm["id"], "collected_at": collected_at}), 201
 
 
 # -----------------------------------------------------------------------------
@@ -1911,11 +2740,14 @@ def get_ndvi():
     longitude_raw = request.args.get("lon")
     max_cloud_raw = request.args.get("max_cloud", "30")
 
+    farmer_id = session.get("farmer_id")
+    current_farm = _resolve_active_farm(farmer_id) if farmer_id else None
+
     if (latitude_raw is None or str(latitude_raw).strip() == "") or (longitude_raw is None or str(longitude_raw).strip() == ""):
-        active_loc = ACTIVE_FARM_CONTEXT.get("location", {})
-        if active_loc.get("latitude") is not None and active_loc.get("longitude") is not None:
-            latitude_raw = active_loc["latitude"]
-            longitude_raw = active_loc["longitude"]
+        eff_lat, eff_lon, _ = _resolve_effective_coords(farmer_id, current_farm)
+        if eff_lat is not None and eff_lon is not None:
+            latitude_raw = eff_lat
+            longitude_raw = eff_lon
         else:
             if latitude_raw is None or str(latitude_raw).strip() == "":
                 return jsonify({"success": False, "error": "Latitude is required."}), 400
@@ -1946,7 +2778,19 @@ def get_ndvi():
         cache_time, cached_payload = NDVI_CACHE[cache_key]
         if now - cache_time < NDVI_CACHE_TTL:
             app.logger.info(f"Serving Sentinel-2 NDVI from cache for {cache_key}")
-            return jsonify(cached_payload)
+            resp_payload = dict(cached_payload)
+            if current_farm:
+                existing_obs = db.get_farm_satellite_observations(current_farm["id"], limit=10)
+                if not any(o.get("item_id") == cached_payload.get("item_id") for o in existing_obs):
+                    db.save_satellite_observation(
+                        farm_id=current_farm["id"],
+                        farmer_id=farmer_id,
+                        obs={**cached_payload, "bbox_json": json.dumps(cached_payload.get("observation_bbox")) if cached_payload.get("observation_bbox") else None},
+                    )
+                    existing_obs = db.get_farm_satellite_observations(current_farm["id"], limit=10)
+                resp_payload["farm_id"] = f"FARM-{current_farm['id']:03d}"
+                resp_payload["observations_history"] = existing_obs
+            return jsonify(resp_payload)
 
     app.logger.info(f"Searching Sentinel-2 observation for lat={latitude:.6f}, lon={longitude:.6f}, max_cloud={max_cloud}")
     item = search_sentinel2_item(latitude, longitude, max_cloud=max_cloud)
@@ -2051,12 +2895,21 @@ def get_ndvi():
 
     image_proxy_url = f"/api/satellite/image?lat={round(latitude, 6)}&lon={round(longitude, 6)}&max_cloud={round(max_cloud, 1)}"
 
+    farm_boundary = None
+    if current_farm and current_farm.get("boundary_json"):
+        try:
+            farm_boundary = json.loads(current_farm["boundary_json"])
+        except Exception:
+            farm_boundary = None
+
     payload = {
         "success": True,
+        "farm_id": f"FARM-{current_farm['id']:03d}" if current_farm else None,
         "latitude": round(latitude, 6),
         "longitude": round(longitude, 6),
         "ndvi": median_ndvi,
         "source": "Sentinel-2 Level-2A",
+        "provider": provider,
         "red_band": "B04",
         "nir_band": "B08",
         "red_reflectance": red_refl,
@@ -2073,6 +2926,8 @@ def get_ndvi():
         "scientific_note": "NDVI (Normalized Difference Vegetation Index) is calculated from red (B04: 665nm) and near-infrared (B08: 842nm) satellite reflectance. It provides an indicator of vegetation presence and vigor. NDVI is derived from satellite observations and should be interpreted together with crop type, growth stage, weather, and field conditions. NDVI is satellite-derived and is not a direct measurement of crop health.",
         "data_type": "Satellite-derived observation",
         "item_id": item_id,
+        "observation_bbox": item.get("bbox"),
+        "farm_boundary": farm_boundary,
         "preview_url": preview_url,
         "thumbnail_url": thumbnail_url,
         "image_url": image_proxy_url,
@@ -2080,8 +2935,31 @@ def get_ndvi():
         "retrieval_timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
+    if current_farm:
+        db.save_satellite_observation(
+            farm_id=current_farm["id"],
+            farmer_id=farmer_id,
+            obs={**payload, "bbox_json": json.dumps(item.get("bbox")) if item.get("bbox") else None},
+        )
+        payload["observations_history"] = db.get_farm_satellite_observations(current_farm["id"], limit=10)
+
     NDVI_CACHE[cache_key] = (now, payload)
     return jsonify(payload)
+
+
+@app.get("/api/satellite/observations")
+def get_satellite_observations():
+    """Return genuine persisted Sentinel-2 observations for the active farm."""
+    farmer_id = session.get("farmer_id")
+    farm = _resolve_active_farm(farmer_id) if farmer_id else None
+    if not farm:
+        return jsonify({"success": True, "observations": []}), 200
+    obs = db.get_farm_satellite_observations(farm["id"], limit=25)
+    return jsonify({
+        "success": True,
+        "farm_id": f"FARM-{farm['id']:03d}",
+        "observations": obs,
+    }), 200
 
 
 @app.get("/api/satellite/image")
@@ -2096,9 +2974,11 @@ def get_satellite_image():
     max_cloud_raw = request.args.get("max_cloud", "30")
 
     if not latitude_raw or not longitude_raw:
-        active_loc = ACTIVE_FARM_CONTEXT.get("location", {})
-        latitude_raw = active_loc.get("latitude")
-        longitude_raw = active_loc.get("longitude")
+        farmer_id = session.get("farmer_id")
+        farm = _resolve_active_farm(farmer_id) if farmer_id else None
+        eff_lat, eff_lon, _ = _resolve_effective_coords(farmer_id, farm)
+        latitude_raw = eff_lat
+        longitude_raw = eff_lon
 
     try:
         latitude = float(latitude_raw)
@@ -2238,25 +3118,90 @@ def rag_chat():
 
     direct_key = routing.get("direct_key")
 
-    # Extract and sanitize farm context
-    raw_farm_context = data.get("farm_context")
-    sanitized_farm_context = apply_project_farm_location(
-        sanitize_farm_context(raw_farm_context)
-    )
+    # Extract and sanitize farm context (scoped to active farm when authenticated)
+    farmer_id = session.get("farmer_id")
+    active_farm = _resolve_active_farm(farmer_id) if farmer_id else None
 
-    # Coordinate resolution: Request Payload -> Server ACTIVE_FARM_CONTEXT
+    # Resolve or create persistent conversation thread for authenticated farmers
+    active_conversation_id = None
+    active_conversation_title = None
+    if farmer_id:
+        req_conv_raw = data.get("conversation_id")
+        if req_conv_raw is not None and str(req_conv_raw).strip() != "":
+            try:
+                cand_cid = int(req_conv_raw)
+                hdr = db.get_rag_conversation_header(farmer_id, cand_cid)
+                if not hdr:
+                    return jsonify({"success": False, "error": "Conversation not found or unauthorized."}), 404
+                active_conversation_id = cand_cid
+                active_conversation_title = hdr.get("title")
+            except (TypeError, ValueError):
+                return jsonify({"success": False, "error": "Invalid conversation_id."}), 400
+        else:
+            created_conv = db.create_rag_conversation(
+                farmer_id=farmer_id,
+                farm_id=active_farm["id"] if active_farm else None,
+                title="Agronomic Consultation",
+                language=language,
+            )
+            active_conversation_id = created_conv["id"]
+            active_conversation_title = created_conv.get("title")
+
+        db.append_rag_message(
+            conversation_id=active_conversation_id,
+            farmer_id=farmer_id,
+            role="user",
+            content=query,
+            language=language,
+        )
+        hdr_after = db.get_rag_conversation_header(farmer_id, active_conversation_id)
+        if hdr_after:
+            active_conversation_title = hdr_after.get("title")
+
+    raw_farm_context = data.get("farm_context")
+    if farmer_id:
+        sanitized_farm_context = sanitize_farm_context(raw_farm_context)
+    else:
+        sanitized_farm_context = apply_project_farm_location(
+            sanitize_farm_context(raw_farm_context)
+        )
+
+    if active_farm:
+        if sanitized_farm_context["location"].get("latitude") is None and active_farm.get("latitude") is not None:
+            sanitized_farm_context["location"]["latitude"] = float(active_farm["latitude"])
+        if sanitized_farm_context["location"].get("longitude") is None and active_farm.get("longitude") is not None:
+            sanitized_farm_context["location"]["longitude"] = float(active_farm["longitude"])
+        if not sanitized_farm_context["location"].get("place_name") and active_farm.get("place_name"):
+            sanitized_farm_context["location"]["place_name"] = active_farm.get("place_name")
+        if not sanitized_farm_context["crop"].get("name") and active_farm.get("crop"):
+            sanitized_farm_context["crop"]["name"] = active_farm.get("crop")
+        if not sanitized_farm_context["crop"].get("variety") and active_farm.get("crop_variety"):
+            sanitized_farm_context["crop"]["variety"] = active_farm.get("crop_variety")
+        if not sanitized_farm_context["crop"].get("growth_stage") and active_farm.get("growth_stage"):
+            sanitized_farm_context["crop"]["growth_stage"] = active_farm.get("growth_stage")
+        sanitized_farm_context["farm_id"] = f"FARM-{active_farm['id']:03d}"
+
+    elif farmer_id:
+        sel_loc = session.get("selected_location")
+        if isinstance(sel_loc, dict):
+            if sanitized_farm_context["location"].get("latitude") is None and sel_loc.get("latitude") is not None:
+                sanitized_farm_context["location"]["latitude"] = float(sel_loc["latitude"])
+            if sanitized_farm_context["location"].get("longitude") is None and sel_loc.get("longitude") is not None:
+                sanitized_farm_context["location"]["longitude"] = float(sel_loc["longitude"])
+            if not sanitized_farm_context["location"].get("place_name") and sel_loc.get("place_name"):
+                sanitized_farm_context["location"]["place_name"] = sel_loc["place_name"]
+
     lat = sanitized_farm_context.get("location", {}).get("latitude")
     lon = sanitized_farm_context.get("location", {}).get("longitude")
 
-    ACTIVE_FARM_CONTEXT["location"].update(sanitized_farm_context["location"])
-
-    # Crop resolution
-    if not sanitized_farm_context.get("crop", {}).get("name"):
-        sanitized_farm_context["crop"]["name"] = ACTIVE_FARM_CONTEXT.get("crop", {}).get("name") or "Rice"
-    if not sanitized_farm_context.get("crop", {}).get("variety"):
-        sanitized_farm_context["crop"]["variety"] = ACTIVE_FARM_CONTEXT.get("crop", {}).get("variety") or "MTU-1010"
-    if not sanitized_farm_context.get("crop", {}).get("growth_stage"):
-        sanitized_farm_context["crop"]["growth_stage"] = ACTIVE_FARM_CONTEXT.get("crop", {}).get("growth_stage") or "Flowering"
+    if not farmer_id:
+        ACTIVE_FARM_CONTEXT["location"].update(sanitized_farm_context["location"])
+        if not sanitized_farm_context.get("crop", {}).get("name"):
+            sanitized_farm_context["crop"]["name"] = ACTIVE_FARM_CONTEXT.get("crop", {}).get("name")
+        if not sanitized_farm_context.get("crop", {}).get("variety"):
+            sanitized_farm_context["crop"]["variety"] = ACTIVE_FARM_CONTEXT.get("crop", {}).get("variety")
+        if not sanitized_farm_context.get("crop", {}).get("growth_stage"):
+            sanitized_farm_context["crop"]["growth_stage"] = ACTIVE_FARM_CONTEXT.get("crop", {}).get("growth_stage")
 
     # Selective Telemetry Enrichment using unified weather service and soil/satellite caches
     loc_info = {}
@@ -2289,12 +3234,13 @@ def rag_chat():
             sanitized_farm_context["weather"]["timestamp"] = w.get("timestamp")
             sanitized_farm_context["weather"]["source"] = "OpenWeather"
 
-            # Keep server state fresh
-            for wk, wv in sanitized_farm_context["weather"].items():
-                ACTIVE_FARM_CONTEXT["weather"][wk] = wv
-            for lk, lv in sanitized_farm_context["location"].items():
-                if lv is not None:
-                    ACTIVE_FARM_CONTEXT["location"][lk] = lv
+            # Keep server state fresh (only for unauthenticated fallback)
+            if not farmer_id:
+                for wk, wv in sanitized_farm_context["weather"].items():
+                    ACTIVE_FARM_CONTEXT["weather"][wk] = wv
+                for lk, lv in sanitized_farm_context["location"].items():
+                    if lv is not None:
+                        ACTIVE_FARM_CONTEXT["location"][lk] = lv
 
         # Soil profile
         cache_key_soil = (round(lat, 4), round(lon, 4), "0-5cm")
@@ -2359,8 +3305,31 @@ def rag_chat():
             app.logger.info(f"FINAL ANSWER: {direct_ans}")
             app.logger.info("=" * 70)
 
+            direct_freshness = {
+                "weather_timestamp": sanitized_farm_context.get("weather", {}).get("timestamp"),
+                "soil_timestamp": sanitized_farm_context.get("soil", {}).get("timestamp"),
+                "satellite_timestamp": sanitized_farm_context.get("satellite", {}).get("acquisition_date"),
+                "rag_document_source": None,
+            }
+            if farmer_id and active_conversation_id:
+                db.append_rag_message(
+                    conversation_id=active_conversation_id,
+                    farmer_id=farmer_id,
+                    role="assistant",
+                    content=direct_ans,
+                    language=language,
+                    routing_strategy="direct",
+                    intents_json=json.dumps(intents),
+                    sources_json=json.dumps([]),
+                    data_sources_json=json.dumps(data_sources),
+                    freshness_json=json.dumps(direct_freshness),
+                    farm_context_snapshot=json.dumps(sanitized_farm_context),
+                )
+
             return jsonify({
                 "success": True,
+                "conversation_id": active_conversation_id,
+                "conversation_title": active_conversation_title,
                 "query": query,
                 "answer": direct_ans,
                 "response": direct_ans,
@@ -2379,12 +3348,7 @@ def rag_chat():
                     "crop": bool("CROP" in intents or sanitized_farm_context.get("crop", {}).get("name")),
                     "disease": bool(sanitized_farm_context.get("disease", {}).get("condition")),
                 },
-                "freshness": {
-                    "weather_timestamp": sanitized_farm_context.get("weather", {}).get("timestamp"),
-                    "soil_timestamp": sanitized_farm_context.get("soil", {}).get("timestamp"),
-                    "satellite_timestamp": sanitized_farm_context.get("satellite", {}).get("acquisition_date"),
-                    "rag_document_source": None,
-                },
+                "freshness": direct_freshness,
                 "farm_context": sanitized_farm_context,
                 "provenance": get_data_provenance(sanitized_farm_context),
             }), 200
@@ -2491,13 +3455,37 @@ def rag_chat():
     app.logger.info(f"FINAL ANSWER: {answer[:140]}...")
     app.logger.info("=" * 70)
 
+    rag_strategy = "rag_with_farm_context" if is_context_used else "rag_knowledge_only"
+    rag_freshness = {
+        "weather_timestamp": sanitized_farm_context.get("weather", {}).get("timestamp"),
+        "soil_timestamp": sanitized_farm_context.get("soil", {}).get("timestamp"),
+        "satellite_timestamp": sanitized_farm_context.get("satellite", {}).get("acquisition_date"),
+        "rag_document_source": "ICAR Agricultural Knowledge Base" if rag_required else None,
+    }
+    if farmer_id and active_conversation_id:
+        db.append_rag_message(
+            conversation_id=active_conversation_id,
+            farmer_id=farmer_id,
+            role="assistant",
+            content=answer,
+            language=language,
+            routing_strategy=rag_strategy,
+            intents_json=json.dumps(intents),
+            sources_json=json.dumps(sources),
+            data_sources_json=json.dumps(data_sources),
+            freshness_json=json.dumps(rag_freshness),
+            farm_context_snapshot=json.dumps(sanitized_farm_context) if is_context_used else None,
+        )
+
     return jsonify({
         "success": True,
+        "conversation_id": active_conversation_id,
+        "conversation_title": active_conversation_title,
         "query": query,
         "answer": answer,
         "response": answer,
         "language": language,
-        "routing_strategy": "rag_with_farm_context" if is_context_used else "rag_knowledge_only",
+        "routing_strategy": rag_strategy,
         "sources": sources,
         "intents": intents,
         "data_sources": data_sources,
@@ -2511,12 +3499,7 @@ def rag_chat():
             "crop": bool("CROP" in intents or sanitized_farm_context.get("crop", {}).get("name")),
             "disease": bool(sanitized_farm_context.get("disease", {}).get("condition")),
         },
-        "freshness": {
-            "weather_timestamp": sanitized_farm_context.get("weather", {}).get("timestamp"),
-            "soil_timestamp": sanitized_farm_context.get("soil", {}).get("timestamp"),
-            "satellite_timestamp": sanitized_farm_context.get("satellite", {}).get("acquisition_date"),
-            "rag_document_source": "ICAR Agricultural Knowledge Base" if rag_required else None,
-        },
+        "freshness": rag_freshness,
         "farm_context": sanitized_farm_context if is_context_used else None,
         "provenance": provenance,
     }), 200
@@ -2526,11 +3509,12 @@ def rag_chat():
 def calculate_farm_risks(farm_context: Dict[str, Any]) -> Dict[str, Any]:
     """
     Evidence-based biophysical assessment calculating 4-tier farm risks:
-    1. Irrigation Risk (LOW / MEDIUM / HIGH / UNAVAILABLE)
-    2. Crop Stress Risk (LOW / MEDIUM / HIGH / UNAVAILABLE)
-    3. Disease Risk (LOW / MEDIUM / HIGH / UNAVAILABLE)
-    4. Overall Farm Risk (LOW / MEDIUM / HIGH / UNAVAILABLE)
+    1. Irrigation Risk (LOW / MEDIUM / HIGH / INSUFFICIENT DATA)
+    2. Crop Stress Risk (LOW / MEDIUM / HIGH / INSUFFICIENT DATA)
+    3. Disease Risk (LOW / MEDIUM / HIGH / INSUFFICIENT DATA)
+    4. Overall Farm Risk (LOW / MEDIUM / HIGH / INSUFFICIENT DATA)
     Uses only verified physical telemetry and ICAR physiological rules.
+    Computes continuous deterministic scores only when required inputs exist.
     """
     ctx = apply_project_farm_location(sanitize_farm_context(farm_context))
     moisture = ctx.get("soil", {}).get("moisture")
@@ -2538,45 +3522,62 @@ def calculate_farm_risks(farm_context: Dict[str, Any]) -> Dict[str, Any]:
     humidity = ctx.get("weather", {}).get("humidity")
     rain = ctx.get("weather", {}).get("rainfall")
     ndvi = ctx.get("satellite", {}).get("ndvi")
-    crop = ctx.get("crop", {}).get("name") or "Rice"
-    stage = (ctx.get("crop", {}).get("growth_stage") or "Flowering").strip()
+    crop = ctx.get("crop", {}).get("name")
+    stage = (ctx.get("crop", {}).get("growth_stage") or "").strip()
 
     factors = []
     data_used = []
+    missing_inputs = []
 
-    # 1. Irrigation Risk
-    irrigation_risk = "UNAVAILABLE"
+    if moisture is None:
+        missing_inputs.append("Soil moisture (ISRIC SoilGrids / sensor)")
+    if temp is None or humidity is None:
+        missing_inputs.append("Live weather (temperature & humidity)")
+    if ndvi is None:
+        missing_inputs.append("Satellite canopy NDVI (Sentinel-2 Level-2A)")
+
+    # 1. Irrigation Risk (requires soil moisture)
+    irrigation_risk = "INSUFFICIENT_DATA"
+    irrigation_score = None
     if moisture is not None and isinstance(moisture, (int, float)):
-        data_used.append("ISRIC SoilGrids 2.0 (Soil Moisture)")
+        data_used.append("Soil Moisture (ISRIC SoilGrids 2.0 / Sensor)")
         optimal_min = 40.0 if any(k in stage.lower() for k in ["flower", "anthesis", "reprod"]) else (
             35.0 if any(k in stage.lower() for k in ["tiller", "veg"]) else 25.0
         )
-        if moisture < (optimal_min - 8.0) and (temp is None or temp > 30.0) and rain is not None and rain < 2.0:
+        deficit = max(0.0, optimal_min - float(moisture))
+        base_score = 12.0 + min(65.0, deficit * 4.2)
+        if temp is not None and isinstance(temp, (int, float)) and temp > 30.0:
+            base_score += min(18.0, (float(temp) - 30.0) * 3.0)
+        if rain is not None and isinstance(rain, (int, float)) and rain > 2.0:
+            base_score = max(5.0, base_score - min(25.0, float(rain) * 1.5))
+        irrigation_score = int(round(max(0.0, min(100.0, base_score))))
+
+        if irrigation_score >= 65:
             irrigation_risk = "HIGH"
             factors.append({
                 "name": "Soil Moisture Deficit",
                 "value": f"{moisture:.1f}% (Threshold: {optimal_min:.1f}%)",
-                "impact": "High Irrigation Urgency",
+                "impact": f"High Irrigation Urgency (Score {irrigation_score}/100)",
                 "severity": "high",
-                "rule": f"Root-zone moisture is below critical {optimal_min:.1f}% threshold for {crop} ({stage} stage).",
+                "rule": f"Root-zone moisture is below critical {optimal_min:.1f}% threshold for {crop or 'crop'} ({stage or 'current'} stage).",
             })
-        elif moisture < optimal_min:
+        elif irrigation_score >= 35:
             irrigation_risk = "MEDIUM"
             factors.append({
                 "name": "Soil Moisture Depletion",
                 "value": f"{moisture:.1f}% (Threshold: {optimal_min:.1f}%)",
-                "impact": "Moderate Irrigation Demand",
+                "impact": f"Moderate Irrigation Demand (Score {irrigation_score}/100)",
                 "severity": "medium",
-                "rule": f"Moisture is approaching lower threshold ({optimal_min:.1f}%) for {stage} stage.",
+                "rule": f"Moisture is approaching lower threshold ({optimal_min:.1f}%) for {stage or 'current'} stage.",
             })
         else:
             irrigation_risk = "LOW"
             factors.append({
                 "name": "Soil Moisture Status",
                 "value": f"{moisture:.1f}%",
-                "impact": "Adequate Hydration",
+                "impact": f"Adequate Hydration (Score {irrigation_score}/100)",
                 "severity": "low",
-                "rule": f"Soil moisture satisfies ICAR physiological requirements for {stage} stage.",
+                "rule": f"Soil moisture satisfies ICAR physiological requirements for {stage or 'current'} stage.",
             })
 
     # Ambient Temperature Factor
@@ -2599,25 +3600,35 @@ def calculate_farm_risks(farm_context: Dict[str, Any]) -> Dict[str, Any]:
                 "rule": "Elevated temperature creates sustained atmospheric vapor pressure deficit.",
             })
 
-    # 2. Crop Stress Risk
-    crop_stress_risk = "UNAVAILABLE"
+    # 2. Crop Stress Risk (requires Sentinel-2 NDVI)
+    crop_stress_risk = "INSUFFICIENT_DATA"
+    crop_stress_score = None
     if ndvi is not None and isinstance(ndvi, (int, float)):
         data_used.append("Sentinel-2 L2A (Canopy NDVI)")
-        if ndvi < 0.28:
-            crop_stress_risk = "HIGH" if (moisture is not None and moisture < 30.0) else "MEDIUM"
+        # Map NDVI in [0.0, 0.8] inversely to base stress [90, 8]
+        clamped_ndvi = max(0.0, min(0.85, float(ndvi)))
+        stress_val = 90.0 - (clamped_ndvi / 0.85) * 82.0
+        if temp is not None and isinstance(temp, (int, float)) and temp > 34.0:
+            stress_val += min(15.0, (float(temp) - 34.0) * 3.0)
+        if moisture is not None and isinstance(moisture, (int, float)) and moisture < 28.0:
+            stress_val += min(15.0, (28.0 - float(moisture)) * 1.5)
+        crop_stress_score = int(round(max(0.0, min(100.0, stress_val))))
+
+        if crop_stress_score >= 65:
+            crop_stress_risk = "HIGH"
             factors.append({
                 "name": "Canopy Spectral Vigor",
-                "value": f"{ndvi:.2f} (NDVI)",
-                "impact": "Low Canopy Vigor",
-                "severity": "medium" if crop_stress_risk == "MEDIUM" else "high",
-                "rule": "Current NDVI indicates sparse green biomass. (Note: NDVI reflects spectral vigor, not pathogen diagnosis).",
+                "value": f"{ndvi:.4f} (NDVI)",
+                "impact": f"High Canopy Stress Signal (Score {crop_stress_score}/100)",
+                "severity": "high",
+                "rule": "Low NDVI coupled with field stress conditions indicates sparse green biomass. (NDVI reflects spectral vigor, not pathogen diagnosis).",
             })
-        elif ndvi < 0.45:
+        elif crop_stress_score >= 38:
             crop_stress_risk = "MEDIUM"
             factors.append({
                 "name": "Canopy Spectral Vigor",
-                "value": f"{ndvi:.2f} (NDVI)",
-                "impact": "Moderate Canopy Density",
+                "value": f"{ndvi:.4f} (NDVI)",
+                "impact": f"Moderate Canopy Vigor (Score {crop_stress_score}/100)",
                 "severity": "medium",
                 "rule": "Moderate vegetative vigor observed across field boundary.",
             })
@@ -2625,98 +3636,112 @@ def calculate_farm_risks(farm_context: Dict[str, Any]) -> Dict[str, Any]:
             crop_stress_risk = "LOW"
             factors.append({
                 "name": "Canopy Spectral Vigor",
-                "value": f"{ndvi:.2f} (NDVI)",
-                "impact": "Dense Photosynthetic Biomass",
+                "value": f"{ndvi:.4f} (NDVI)",
+                "impact": f"Dense Photosynthetic Biomass (Score {crop_stress_score}/100)",
                 "severity": "low",
-                "rule": "High NIR reflectance indicates healthy vegetative canopy.",
+                "rule": "High NIR reflectance indicates active vegetative canopy.",
             })
-    elif temp is not None and temp > 36.0:
-        crop_stress_risk = "MEDIUM"
 
-    # 3. Disease Risk (Environmental Humidity / Heat Sporulation Pressure)
-    disease_risk = "UNAVAILABLE"
+    # 3. Disease Risk (requires Weather Humidity + Temp)
+    disease_risk = "INSUFFICIENT_DATA"
+    disease_score = None
     if humidity is not None and isinstance(humidity, (int, float)):
-        if humidity >= 85.0 and temp is not None and 22.0 <= temp <= 30.0:
+        if "OpenWeather (Temperature & Humidity)" not in data_used:
+            data_used.append("OpenWeather (Temperature & Humidity)")
+        hum_val = float(humidity)
+        d_score = max(5.0, min(90.0, (hum_val - 40.0) * 1.4))
+        if temp is not None and isinstance(temp, (int, float)) and 22.0 <= float(temp) <= 30.0 and hum_val >= 80.0:
+            d_score = min(95.0, d_score + 18.0)
+        disease_score = int(round(d_score))
+
+        if disease_score >= 68:
             disease_risk = "HIGH"
             factors.append({
                 "name": "Microclimate Sporulation Pressure",
-                "value": f"{humidity:.0f}% RH, {temp:.1f}°C",
-                "impact": "Favorable Fungal Spore Environment",
+                "value": f"{humidity:.0f}% RH" + (f", {temp:.1f}°C" if temp is not None else ""),
+                "impact": f"Favorable Fungal Spore Environment (Score {disease_score}/100)",
                 "severity": "high",
-                "rule": "Prolonged high relative humidity (>=85%) with moderate temperatures favors blast and sheath blight pathogens.",
+                "rule": "Prolonged high relative humidity with moderate temperatures favors foliar blast and sheath blight pathogens.",
             })
-        elif humidity >= 70.0:
+        elif disease_score >= 42:
             disease_risk = "MEDIUM"
             factors.append({
                 "name": "Ambient Humidity",
                 "value": f"{humidity:.0f}% RH",
-                "impact": "Moderate Spore Incubation Risk",
+                "impact": f"Moderate Spore Incubation Risk (Score {disease_score}/100)",
                 "severity": "medium",
-                "rule": "Relative humidity >=70% warrants routine canopy scouting for foliar lesions.",
+                "rule": "Elevated relative humidity warrants routine canopy scouting for foliar lesions.",
             })
         else:
             disease_risk = "LOW"
             factors.append({
                 "name": "Ambient Humidity",
                 "value": f"{humidity:.0f}% RH",
-                "impact": "Unfavorable for Spore Germination",
+                "impact": f"Unfavorable for Spore Germination (Score {disease_score}/100)",
                 "severity": "low",
-                "rule": "Low atmospheric moisture limits fungal sporulation rate.",
+                "rule": "Lower atmospheric moisture limits fungal sporulation rate.",
             })
 
-    # 4. Overall Farm Risk Composite
-    all_risks = [irrigation_risk, crop_stress_risk, disease_risk]
-    valid_risks = [r for r in all_risks if r != "UNAVAILABLE"]
-    if not valid_risks:
-        overall_risk = "UNAVAILABLE"
-    elif "HIGH" in valid_risks:
-        overall_risk = "HIGH"
-    elif valid_risks.count("MEDIUM") >= 2:
-        overall_risk = "MEDIUM"
-    elif "MEDIUM" in valid_risks:
-        overall_risk = "MEDIUM"
+    # 4. Overall Farm Risk Composite (only if >= 1 sub-model evaluated)
+    valid_scores = [s for s in (irrigation_score, crop_stress_score, disease_score) if s is not None]
+    if not valid_scores:
+        overall_risk = "INSUFFICIENT_DATA"
+        overall_score = None
+        assessment_status = "insufficient_data"
     else:
-        overall_risk = "LOW"
+        # Weighted combination favoring highest risk signal + mean
+        overall_score = int(round(0.5 * max(valid_scores) + 0.5 * (sum(valid_scores) / len(valid_scores))))
+        if overall_score >= 65:
+            overall_risk = "HIGH"
+        elif overall_score >= 38:
+            overall_risk = "MEDIUM"
+        else:
+            overall_risk = "LOW"
+        assessment_status = "completed"
 
-    if not data_used:
-        data_used = ["Farmer Crop Profile (Rice)"]
+    if crop:
+        data_used.append(f"Farmer Crop Profile ({crop})")
 
     risk_results = {
         "irrigation": {
-            "level": irrigation_risk.lower() if irrigation_risk != "UNAVAILABLE" else "insufficient_data",
-            "score": 85 if irrigation_risk == "HIGH" else (50 if irrigation_risk == "MEDIUM" else (15 if irrigation_risk == "LOW" else None)),
+            "level": irrigation_risk.lower(),
+            "score": irrigation_score,
             "reasons": [f["impact"] for f in factors if "Irrigation" in f.get("impact", "") or "Moisture" in f.get("name", "")],
             "evidence": [f["rule"] for f in factors if "Irrigation" in f.get("impact", "") or "Moisture" in f.get("name", "")],
         },
         "crop_stress": {
-            "level": crop_stress_risk.lower() if crop_stress_risk != "UNAVAILABLE" else "insufficient_data",
-            "score": 80 if crop_stress_risk == "HIGH" else (45 if crop_stress_risk == "MEDIUM" else (10 if crop_stress_risk == "LOW" else None)),
+            "level": crop_stress_risk.lower(),
+            "score": crop_stress_score,
             "reasons": [f["impact"] for f in factors if "Thermal" in f.get("name", "") or "Canopy" in f.get("name", "")],
             "evidence": [f["rule"] for f in factors if "Thermal" in f.get("name", "") or "Canopy" in f.get("name", "")],
         },
         "disease": {
-            "level": disease_risk.lower() if disease_risk != "UNAVAILABLE" else "insufficient_data",
-            "score": 75 if disease_risk == "HIGH" else (40 if disease_risk == "MEDIUM" else (10 if disease_risk == "LOW" else None)),
+            "level": disease_risk.lower(),
+            "score": disease_score,
             "reasons": [f["impact"] for f in factors if "Spore" in f.get("impact", "") or "Humidity" in f.get("name", "")],
             "evidence": [f["rule"] for f in factors if "Spore" in f.get("impact", "") or "Humidity" in f.get("name", "")],
         },
         "overall": {
-            "level": overall_risk.lower() if overall_risk != "UNAVAILABLE" else "insufficient_data",
-            "score": 80 if overall_risk == "HIGH" else (45 if overall_risk == "MEDIUM" else (15 if overall_risk == "LOW" else None)),
+            "level": overall_risk.lower(),
+            "score": overall_score,
             "reasons": [f"{f['name']}: {f['impact']}" for f in factors[:3]],
             "evidence": [f["rule"] for f in factors[:3]],
         },
     }
 
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     return {
-        "status": "success",
+        "status": "success" if assessment_status == "completed" else "insufficient_data",
         "success": True,
+        "assessment_status": assessment_status,
+        "missing_inputs": missing_inputs,
+        "farm_id": ctx.get("farm_id"),
         "farm_location": {
             "latitude": ctx.get("location", {}).get("latitude"),
             "longitude": ctx.get("location", {}).get("longitude"),
             "place_name": ctx.get("location", {}).get("place_name"),
         },
-        "assessed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "assessed_at": now_iso,
         "risk_results": risk_results,
         "risks": {
             "irrigation_risk": irrigation_risk,
@@ -2725,7 +3750,7 @@ def calculate_farm_risks(farm_context: Dict[str, Any]) -> Dict[str, Any]:
             "overall_farm_risk": overall_risk,
         },
         "factors": factors,
-        "data_used": list(set(data_used)),
+        "data_used": list(dict.fromkeys(data_used)),
         "crop": crop,
         "growth_stage": stage,
         "model_attribution": {
@@ -2733,8 +3758,121 @@ def calculate_farm_risks(farm_context: Dict[str, Any]) -> Dict[str, Any]:
             "type": "Rule & Agronomic Biophysical Model",
             "version": "v1.0",
         },
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "timestamp": now_iso,
     }
+
+
+def _build_server_farm_context(farmer_id: Optional[int], req_farm_id: Any = None) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+    """Build complete live context for the selected farm or optional session location."""
+    farm = _resolve_active_farm(farmer_id, req_farm_id) if farmer_id else None
+    if not farm:
+        if not farmer_id:
+            return None, copy.deepcopy(ACTIVE_FARM_CONTEXT)
+        ctx = _empty_user_context(session.get("selected_location"))
+        lat = ctx["location"].get("latitude")
+        lon = ctx["location"].get("longitude")
+        if lat is not None and lon is not None:
+            lat = float(lat)
+            lon = float(lon)
+            w_res = fetch_weather_data(lat, lon)
+            if w_res and w_res.get("success"):
+                ctx["weather"] = w_res.get("weather", {})
+            soil_res = fetch_soil_data_internal(lat, lon)
+            if soil_res and soil_res.get("success"):
+                sp = soil_res.get("soil", {})
+                ctx["soil"] = {
+                    "ph": sp.get("ph"),
+                    "moisture": sp.get("water_content"),
+                    "soil_type": soil_res.get("texture_class"),
+                    "nitrogen": sp.get("total_nitrogen"),
+                    "organic_carbon": sp.get("organic_carbon"),
+                    "source": "ISRIC SoilGrids 2.0",
+                    "timestamp": soil_res.get("retrieved_at"),
+                }
+            sat_key = (round(lat, 4), round(lon, 4), 30.0)
+            if sat_key in NDVI_CACHE:
+                _, c_ndvi = NDVI_CACHE[sat_key]
+                ctx["satellite"] = {
+                    "ndvi": c_ndvi.get("ndvi"),
+                    "B04": c_ndvi.get("red_reflectance"),
+                    "B08": c_ndvi.get("nir_reflectance"),
+                    "acquisition_date": c_ndvi.get("acquisition_date"),
+                    "cloud_cover": c_ndvi.get("cloud_percentage"),
+                    "vegetation_status": c_ndvi.get("vegetation_condition"),
+                    "source": "Sentinel-2 Level-2A",
+                }
+        return None, ctx
+    lat = float(farm["latitude"])
+    lon = float(farm["longitude"])
+    ctx = {
+        "farm_id": f"FARM-{farm['id']:03d}",
+        "farm_db_id": farm["id"],
+        "farm_name": farm.get("farm_name"),
+        "location": {
+            "latitude": lat,
+            "longitude": lon,
+            "place_name": farm.get("place_name"),
+            "locality": farm.get("locality"),
+            "district": farm.get("district"),
+            "state": farm.get("state"),
+            "country": farm.get("country", "India"),
+            "source": "Farmer Farm Profile",
+            "last_updated": farm.get("updated_at"),
+        },
+        "crop": {
+            "name": farm.get("crop"),
+            "variety": farm.get("crop_variety"),
+            "growth_stage": farm.get("growth_stage"),
+            "area_acres": farm.get("farm_area"),
+            "planting_date": farm.get("planting_date"),
+            "irrigation_method": farm.get("irrigation_method"),
+            "soil_type": farm.get("soil_type"),
+        },
+        "weather": {},
+        "soil": {},
+        "satellite": {},
+    }
+    w_res = fetch_weather_data(lat, lon)
+    if w_res and w_res.get("success"):
+        ctx["weather"] = w_res.get("weather", {})
+    db_soils = db.get_farm_soil_measurements(farm["id"], limit=1)
+    if db_soils:
+        s = db_soils[0]
+        ctx["soil"] = {
+            "ph": s.get("ph"),
+            "moisture": s.get("moisture"),
+            "soil_type": s.get("texture_class"),
+            "nitrogen": s.get("nitrogen"),
+            "organic_carbon": s.get("organic_carbon"),
+            "source": s.get("source_name"),
+            "timestamp": s.get("collected_at"),
+        }
+    else:
+        soil_res = fetch_soil_data_internal(lat, lon)
+        if soil_res and soil_res.get("success"):
+            sp = soil_res.get("soil", {})
+            ctx["soil"] = {
+                "ph": sp.get("ph"),
+                "moisture": sp.get("water_content"),
+                "soil_type": soil_res.get("texture_class"),
+                "nitrogen": sp.get("total_nitrogen"),
+                "organic_carbon": sp.get("organic_carbon"),
+                "source": "ISRIC SoilGrids 2.0",
+                "timestamp": soil_res.get("retrieved_at"),
+            }
+    db_sats = db.get_farm_satellite_observations(farm["id"], limit=1)
+    if db_sats:
+        ls = db_sats[0]
+        ctx["satellite"] = {
+            "ndvi": ls.get("ndvi"),
+            "B04": ls.get("red_reflectance"),
+            "B08": ls.get("nir_reflectance"),
+            "acquisition_date": ls.get("acquisition_date"),
+            "cloud_cover": ls.get("cloud_percentage"),
+            "vegetation_status": ls.get("vegetation_condition"),
+            "source": ls.get("source") or "Sentinel-2 Level-2A",
+        }
+    return farm, ctx
 
 
 @app.route("/api/prediction", methods=["GET", "POST"])
@@ -2742,149 +3880,183 @@ def calculate_farm_risks(farm_context: Dict[str, Any]) -> Dict[str, Any]:
 @app.route("/api/farm-risk", methods=["GET", "POST"])
 @app.route("/api/predict", methods=["GET", "POST"])
 def prediction_evaluate_endpoint():
-    """Evaluate and return research-grade 4-tier farm risk predictions conforming to Section 12."""
-    if request.method == "POST":
-        data = request.get_json(silent=True) or {}
-        raw_context = data.get("farm_context") or data if data else ACTIVE_FARM_CONTEXT
-    else:
-        raw_context = ACTIVE_FARM_CONTEXT
+    """Evaluate and persist 4-tier biophysical farm risk for the active farm."""
+    farmer_id = session.get("farmer_id")
+    data = request.get_json(silent=True) or {} if request.method == "POST" else {}
+    req_farm_id = data.get("farm_id") or request.args.get("farm_id")
+    farm, server_ctx = _build_server_farm_context(farmer_id, req_farm_id)
+
+    raw_context = data.get("farm_context") if isinstance(data.get("farm_context"), dict) else None
+    if farm:
+        # Merge server-verified telemetry with any freshly synced frontend telemetry for the SAME farm
+        merged = copy.deepcopy(server_ctx)
+        if raw_context:
+            for sec in ("weather", "soil", "satellite"):
+                if isinstance(raw_context.get(sec), dict):
+                    for k, v in raw_context[sec].items():
+                        if merged[sec].get(k) is None and v is not None:
+                            merged[sec][k] = v
+        raw_context = merged
+    elif not raw_context:
+        raw_context = server_ctx
 
     result = calculate_farm_risks(raw_context)
+    if farm:
+        db.save_risk_assessment(farm["id"], farmer_id, result)
+    elif farmer_id:
+        session["latest_risk_assessment"] = result
     return jsonify(result), 200
 
 
-@app.route("/api/recommendations", methods=["GET", "POST"])
-@app.route("/api/recommendations/generate", methods=["POST", "GET"])
-def generate_recommendations():
-    """
-    Generate dynamic prioritized agronomic recommendations (Irrigation, Pest, Nutrient)
-    synthesizing current Farm Context + retrieved ICAR chunks.
-    """
-    if request.method == "POST":
-        data = request.get_json(silent=True) or {}
-    else:
-        data = {}
-    raw_farm_context = data.get("farm_context") or ACTIVE_FARM_CONTEXT
-    sanitized_farm_context = apply_project_farm_location(
-        sanitize_farm_context(raw_farm_context)
-    )
-
-    crop_name = sanitized_farm_context.get("crop", {}).get("name") or "Rice"
-    stage = sanitized_farm_context.get("crop", {}).get("growth_stage") or "Flowering"
-    moisture = sanitized_farm_context.get("soil", {}).get("moisture")
-    temp = sanitized_farm_context.get("weather", {}).get("temperature")
-
-    # Construct retrieval query for core agricultural practices for this crop & stage
-    retrieval_query = f"{crop_name} {stage} stage irrigation water management nutrient pest control"
-    try:
-        chunks = search_documents(retrieval_query, top_k=5)
-        context_str = build_rag_context(chunks)
-        sources = [
-            {"source": c.get("source", "icar_crop_management.pdf"), "page": c.get("page", "Unknown")}
-            for c in chunks
-        ]
-    except Exception as e:
-        app.logger.warning(f"Error retrieving recommendation chunks: {e}")
-        chunks = []
-        context_str = "ICAR agricultural management practices for field crops."
-        sources = [{"source": "icar_crop_management.pdf", "page": "12-18"}]
-
-    prompt = (
-        f"Generate 3 distinct, high-impact agronomic advisories for today based on the provided farm state:\n"
-        f"Crop: {crop_name} (Stage: {stage})\n"
-        f"Soil Moisture: {moisture if moisture is not None else 'Not available'}%\n"
-        f"Temperature: {temp if temp is not None else 'Not available'}°C\n\n"
-        f"Structure exactly as 3 items:\n"
-        f"1. Irrigation Advisory (Priority: High if moisture is below 35%, else Medium/Low)\n"
-        f"2. Pest & Disease Monitoring\n"
-        f"3. Nutrient Management & Foliar Care\n\n"
-        f"For each item provide: Title, Action Required, Agronomic Reason, Evidence Citation."
-    )
-
-    try:
-        advisory_text = generate_answer(
-            prompt,
-            context_str,
-            sources=sources,
-            farm_context=sanitized_farm_context,
-            language=data.get("language", "en")
-        )
-    except Exception as exc:
-        app.logger.error(f"Error generating recommendation LLM: {exc}")
-        advisory_text = "Advisory generation temporarily unavailable. Please refer to standard ICAR field guidelines."
-
-    risks = calculate_farm_risks(sanitized_farm_context)
-
-    # Structured cards for UI
-    cards = []
-    # 1. Irrigation Card
-    irrig_prio = "HIGH PRIORITY" if (moisture is not None and moisture < 35.0) else "ROUTINE PRIORITY"
-    cards.append({
-        "id": 1,
-        "category": "Irrigation Management",
-        "priority": irrig_prio,
-        "priority_class": "danger" if irrig_prio == "HIGH PRIORITY" else "success",
-        "title": "Controlled Irrigation Schedule" if irrig_prio == "HIGH PRIORITY" else "Maintain Regulated Hydration",
-        "observation": f"Soil moisture measured at {moisture:.1f}% with temperature at {temp:.1f}°C during {stage} stage." if (moisture is not None and temp is not None) else f"Active phenological stage: {stage}.",
-        "why_it_matters": f"Paddy during {stage} requires adequate rhizosphere hydration to prevent floret abortion and support panicle development.",
-        "recommended_action": "Apply controlled irrigation (15-20 mm depth) to bring soil moisture back above 40%." if irrig_prio == "HIGH PRIORITY" else "Continue regular moisture monitoring.",
-        "evidence": {
-            "source": "ICAR Rice Production Manual",
-            "page": "12-14",
-            "text": "Flowering and anthesis stages in paddy require maintaining minimum 40% soil moisture to avoid spikelet sterility.",
+@app.get("/api/prediction/latest")
+def get_latest_prediction_endpoint():
+    """Return the latest persisted risk assessment for the selected farm or user session (never fabricates)."""
+    farmer_id = session.get("farmer_id")
+    farm = _resolve_active_farm(farmer_id) if farmer_id else None
+    if not farm:
+        sess_res = session.get("latest_risk_assessment") if farmer_id else None
+        if isinstance(sess_res, dict) and sess_res.get("assessment_status"):
+            return jsonify({
+                "success": True,
+                "evaluated": sess_res.get("assessment_status") != "insufficient_data",
+                "farm_id": None,
+                "assessment_status": sess_res.get("assessment_status"),
+                "assessed_at": sess_res.get("timestamp"),
+                "risks": sess_res.get("risks") or {},
+                "risk_results": sess_res.get("risk_results") or {},
+                "factors": sess_res.get("factors") or [],
+                "data_used": sess_res.get("data_used") or [],
+                "missing_inputs": sess_res.get("missing_inputs") or [],
+                "model_attribution": sess_res.get("model_attribution") or {"method": "Biophysical Rules & ICAR Agronomic Thresholds", "version": "v1.0"},
+            }), 200
+        return jsonify({"success": True, "evaluated": False, "assessment_status": "not_evaluated"}), 200
+    row = db.get_latest_risk_assessment(farm["id"])
+    if not row:
+        return jsonify({
+            "success": True,
+            "evaluated": False,
+            "farm_id": f"FARM-{farm['id']:03d}",
+            "assessment_status": "not_evaluated",
+        }), 200
+    return jsonify({
+        "success": True,
+        "evaluated": True,
+        "farm_id": f"FARM-{farm['id']:03d}",
+        "assessment_status": row.get("status"),
+        "assessed_at": row.get("assessed_at"),
+        "risks": {
+            "irrigation_risk": row.get("irrigation_level"),
+            "crop_stress_risk": row.get("crop_stress_level"),
+            "disease_risk": row.get("disease_level"),
+            "overall_farm_risk": row.get("overall_level"),
         },
-        "data_used": ["SoilGrids Moisture", "OpenWeather Temperature", "Crop Phenology"],
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    })
-
-    # 2. Pest & Disease Monitoring Card
-    cards.append({
-        "id": 2,
-        "category": "Pest & Pathology Scouting",
-        "priority": "SCHEDULED MONITORING",
-        "priority_class": "warning",
-        "title": f"Field Scouting for {crop_name} Blast & Leaf Symptoms",
-        "observation": f"Relative humidity and ambient conditions monitored during {stage} stage.",
-        "why_it_matters": "Early detection of foliar fungal spots or bacterial blight prevents epidemic spread across tillers.",
-        "recommended_action": "Inspect 20 random hills across diagonal field transect for diamond-shaped lesions or yellowing tips.",
-        "evidence": {
-            "source": "ICAR Crop Protection Guidelines",
-            "page": "28-32",
-            "text": "Inspect crop weekly. If blast lesions exceed economic threshold (5% affected leaf area), apply recommended bio-fungicide or ICAR protocol.",
+        "risk_results": json.loads(row["risk_results_json"]) if row.get("risk_results_json") else {},
+        "factors": json.loads(row["factors_json"]) if row.get("factors_json") else [],
+        "data_used": json.loads(row["data_used_json"]) if row.get("data_used_json") else [],
+        "missing_inputs": json.loads(row["missing_inputs_json"]) if row.get("missing_inputs_json") else [],
+        "model_attribution": {
+            "method": "Biophysical Rules & ICAR Agronomic Thresholds",
+            "version": row.get("model_version") or "v1.0",
         },
-        "data_used": ["OpenWeather Humidity", "Sentinel-2 NDVI", "Rice Disease Model"],
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    })
+    }), 200
 
-    # 3. Nutrient Care Card
-    cards.append({
-        "id": 3,
-        "category": "Nutrient & Canopy Care",
-        "priority": "RECOMMENDED PRACTICE",
-        "priority_class": "info",
-        "title": "Post-Irrigation Foliar Potassium Supplementation",
-        "observation": f"Crop is currently in {stage} stage.",
-        "why_it_matters": "Potassium enhances starch translocation to developing panicles and strengthens culm lodging resistance.",
-        "recommended_action": "Consider foliar spray of 1% MOP (Muriate of Potash) during calm morning hours after irrigation.",
-        "evidence": {
-            "source": "ICAR Agronomy Handbook",
-            "page": "19-22",
-            "text": "Potassium supplementation during flowering to grain filling increases thousand-grain weight and improves disease tolerance.",
-        },
-        "data_used": ["Crop Growth Stage", "Soil Texture Class"],
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    })
+
+@app.get("/api/digital-twin/state")
+@login_required
+def get_digital_twin_state():
+    """Return synchronized Digital Twin state using farm profile if present or optional location & scans."""
+    farmer_id = session.get("farmer_id")
+    farm, ctx = _build_server_farm_context(farmer_id)
+    if not farm:
+        disease_history = db.get_farmer_disease_history(farmer_id, limit=5)
+        eval_risk = calculate_farm_risks(ctx)
+        return jsonify({
+            "success": True,
+            "configured": False,
+            "farm": None,
+            "context": ctx,
+            "history": {
+                "soil_measurements": [],
+                "satellite_observations": [],
+                "disease_observations": [
+                    {
+                        "id": d["id"],
+                        "crop_name": d.get("crop_name"),
+                        "prediction": d.get("prediction"),
+                        "confidence": d.get("confidence"),
+                        "image_filename": d.get("image_filename"),
+                        "model_name": d.get("model_name"),
+                        "created_at": d.get("created_at"),
+                    }
+                    for d in disease_history
+                    if d.get("prediction") and d.get("prediction") != "Unknown"
+                ],
+            },
+            "latest_risk": {
+                "evaluated": eval_risk.get("assessment_status") in ("complete", "partial"),
+                "status": eval_risk.get("assessment_status") or "optional_location_mode",
+                "assessed_at": eval_risk.get("timestamp"),
+                "overall_level": eval_risk.get("risks", {}).get("overall_farm_risk"),
+                "overall_score": None,
+            },
+            "synced_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }), 200
+
+    boundary = None
+    if farm.get("boundary_json"):
+        try:
+            boundary = json.loads(farm["boundary_json"])
+        except Exception:
+            boundary = None
+
+    soil_history = db.get_farm_soil_measurements(farm["id"], limit=10)
+    sat_history = db.get_farm_satellite_observations(farm["id"], limit=10)
+    disease_history = db.get_farmer_disease_history(farmer_id, limit=5, farm_id=farm["id"])
+    latest_risk = db.get_latest_risk_assessment(farm["id"])
 
     return jsonify({
         "success": True,
-        "advisory": advisory_text,
-        "cards": cards,
-        "risks": risks.get("risks", {}),
-        "crop": crop_name,
-        "growth_stage": stage,
-        "sources": sources,
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    })
+        "farm": {
+            "id": farm["id"],
+            "farm_code": f"FARM-{farm['id']:03d}",
+            "farm_name": farm.get("farm_name"),
+            "crop": farm.get("crop"),
+            "crop_variety": farm.get("crop_variety"),
+            "growth_stage": farm.get("growth_stage"),
+            "farm_area": farm.get("farm_area"),
+            "planting_date": farm.get("planting_date"),
+            "irrigation_method": farm.get("irrigation_method"),
+            "soil_type": farm.get("soil_type"),
+            "boundary": boundary,
+            "updated_at": farm.get("updated_at"),
+        },
+        "context": ctx,
+        "history": {
+            "soil_measurements": soil_history,
+            "satellite_observations": sat_history,
+            "disease_observations": [
+                {
+                    "id": d["id"],
+                    "crop_name": d.get("crop_name"),
+                    "prediction": d.get("prediction"),
+                    "confidence": d.get("confidence"),
+                    "image_filename": d.get("image_filename"),
+                    "model_name": d.get("model_name"),
+                    "created_at": d.get("created_at"),
+                }
+                for d in disease_history
+                if d.get("prediction") and d.get("prediction") != "Unknown"
+            ],
+        },
+        "latest_risk": {
+            "evaluated": latest_risk is not None,
+            "status": latest_risk.get("status") if latest_risk else "not_evaluated",
+            "assessed_at": latest_risk.get("assessed_at") if latest_risk else None,
+            "overall_level": latest_risk.get("overall_level") if latest_risk else None,
+            "overall_score": latest_risk.get("overall_score") if latest_risk else None,
+        },
+        "synced_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }), 200
 
 
 @app.post("/api/simulation/evaluate")
@@ -2893,12 +4065,16 @@ def evaluate_simulation():
     Evaluate What-If farm scenarios (e.g. no irrigation for 3 days, temperature surge)
     and analyze biophysical implications using ICAR agricultural evidence.
     """
+    farmer_id = session.get("farmer_id")
     data = request.get_json(silent=True) or {}
     scenario = data.get("scenario", "no_irrigation_3_days")
     raw_farm_context = data.get("farm_context")
-    sanitized_farm_context = apply_project_farm_location(
-        sanitize_farm_context(raw_farm_context)
-    )
+    if farmer_id:
+        sanitized_farm_context = sanitize_farm_context(raw_farm_context)
+    else:
+        sanitized_farm_context = apply_project_farm_location(
+            sanitize_farm_context(raw_farm_context)
+        )
 
     # Base values
     curr_moist = sanitized_farm_context.get("soil", {}).get("moisture")
@@ -2909,8 +4085,8 @@ def evaluate_simulation():
             "success": False,
             "error": "Simulation requires live soil moisture and weather temperature.",
         }), 503
-    crop_name = sanitized_farm_context.get("crop", {}).get("name") or "Rice"
-    stage = sanitized_farm_context.get("crop", {}).get("growth_stage") or "Flowering"
+    crop_name = sanitized_farm_context.get("crop", {}).get("name")
+    stage = sanitized_farm_context.get("crop", {}).get("growth_stage") or ""
 
     # Simulated deltas
     sim_moist = curr_moist
@@ -2949,13 +4125,15 @@ def evaluate_simulation():
         context_str = "ICAR agricultural management bulletin."
         sources = [{"source": "icar_crop_management.pdf", "page": "12"}]
 
+    ndvi_base_str = f"{curr_ndvi:.2f}" if curr_ndvi is not None else "Unavailable"
+    ndvi_sim_str = f"{sim_ndvi:.2f}" if sim_ndvi is not None else "Unavailable"
     prompt = (
         f"SIMULATION ANALYSIS TASK (Label clearly as SIMULATION):\n"
         f"{scenario_desc}\n\n"
         f"BASELINE FARM STATE:\n"
-        f"Crop: {crop_name} ({stage}), Soil Moisture: {curr_moist:.1f}%, Temp: {curr_temp:.1f}C, NDVI: {curr_ndvi:.2f}\n\n"
+        f"Crop: {crop_name} ({stage}), Soil Moisture: {curr_moist:.1f}%, Temp: {curr_temp:.1f}C, NDVI: {ndvi_base_str}\n\n"
         f"SIMULATED HYPOTHETICAL STATE:\n"
-        f"Soil Moisture: {sim_moist:.1f}%, Temp: {sim_temp:.1f}C, NDVI: {sim_ndvi:.2f}\n\n"
+        f"Soil Moisture: {sim_moist:.1f}%, Temp: {sim_temp:.1f}C, NDVI: {ndvi_sim_str}\n\n"
         f"Analyze:\n"
         f"1. Potential Agronomic Implications on Crop Physiology\n"
         f"2. Risk Level to Grain Yield / Pollination\n"
@@ -3004,7 +4182,7 @@ def submit_feedback():
 
     farmer_id = session.get("farmer_id")
     if farmer_id:
-        farm = db.get_farm_by_farmer_id(farmer_id)
+        farm = _resolve_active_farm(farmer_id)
         farm_id = farm["id"] if farm else None
         db.save_feedback(
             farmer_id=farmer_id,
@@ -3020,7 +4198,7 @@ def submit_feedback():
         "decision": decision,
         "feedback": feedback_text,
         "recommendation": recommendation_title,
-        "farm_id": farm_context.get("farm_id") or "FARM-001",
+        "farm_id": farm_context.get("farm_id"),
         "crop": farm_context.get("crop", {}).get("name"),
         "growth_stage": farm_context.get("crop", {}).get("growth_stage"),
         "soil_moisture": farm_context.get("soil", {}).get("moisture"),
@@ -3045,10 +4223,11 @@ def submit_feedback():
 
 @app.get("/api/feedback/list")
 def list_feedback():
-    """Retrieve recorded farmer feedback logs for the current authenticated farmer."""
+    """Retrieve recorded farmer feedback logs for the current authenticated farmer and active farm."""
     farmer_id = session.get("farmer_id")
     if farmer_id:
-        db_logs = db.get_farmer_feedback(farmer_id)
+        farm = _resolve_active_farm(farmer_id)
+        db_logs = db.get_farmer_feedback(farmer_id, farm_id=farm["id"] if farm else None)
         formatted = []
         for r in db_logs:
             formatted.append({
@@ -3056,7 +4235,7 @@ def list_feedback():
                 "decision": r["action"],
                 "feedback": r["feedback_notes"],
                 "recommendation": r["advisory_id"],
-                "farm_id": f"FARM-{r['farm_id']:03d}" if r.get("farm_id") else "FARM-001",
+                "farm_id": f"FARM-{r['farm_id']:03d}" if r.get("farm_id") else None,
             })
         return jsonify({"success": True, "feedback": formatted})
 
@@ -3070,15 +4249,138 @@ def list_feedback():
     return jsonify({"success": True, "feedback": []})
 
 
+ML_EVAL_RESULTS_PATH = BACKEND_DIR / "ml_evaluation_results.json"
+RAG_EVAL_RESULTS_PATH = BACKEND_DIR / "rag_evaluation_results.json"
+
+
+def _compute_token_recall(answer: str, reference: str) -> float:
+    """Compute genuine token-overlap recall of reference evidence keywords in generated answer."""
+    if not answer or not reference:
+        return 0.0
+    stop = {"the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "into", "when", "below", "above"}
+    ref_tokens = {w for w in re.findall(r"[a-z0-9]+", reference.lower()) if len(w) > 2 and w not in stop}
+    if not ref_tokens:
+        return 0.0
+    ans_tokens = set(re.findall(r"[a-z0-9]+", answer.lower()))
+    return round((len(ref_tokens & ans_tokens) / len(ref_tokens)) * 100.0, 1)
+
+
+def _compute_context_utilization(answer: str, farm_ctx: Optional[Dict[str, Any]]) -> bool:
+    """Check if generated answer genuinely references active farm context details."""
+    if not answer or not farm_ctx:
+        return False
+    ans_low = answer.lower()
+    crop_name = (farm_ctx.get("crop") or {}).get("name")
+    stage = (farm_ctx.get("crop") or {}).get("growth_stage")
+    moisture = (farm_ctx.get("soil") or {}).get("moisture")
+    temp = (farm_ctx.get("weather") or {}).get("temperature")
+    ndvi = (farm_ctx.get("satellite") or {}).get("ndvi")
+    hits = 0
+    if crop_name and str(crop_name).lower() in ans_low:
+        hits += 1
+    if stage and any(tok in ans_low for tok in re.findall(r"[a-z]{4,}", str(stage).lower())):
+        hits += 1
+    if moisture is not None and str(int(round(float(moisture)))) in ans_low:
+        hits += 1
+    if temp is not None and str(round(float(temp), 1)) in ans_low:
+        hits += 1
+    if ndvi is not None and str(round(float(ndvi), 2)) in ans_low:
+        hits += 1
+    return hits >= 1
+
+
+@app.route("/api/evaluation/ml/latest", methods=["GET"])
+def get_ml_evaluation_latest():
+    """Return latest genuine PyTorch ML evaluation results on dataset/test, or not_evaluated."""
+    from services.disease_service import get_active_model_path
+    active_model_path = get_active_model_path()
+    test_dir = BACKEND_DIR / "dataset" / "test"
+    prerequisites = {
+        "model_available": active_model_path is not None,
+        "model_file": active_model_path.name if active_model_path else None,
+        "dataset_available": test_dir.exists(),
+        "dataset_path": str(test_dir),
+    }
+    if ML_EVAL_RESULTS_PATH.exists():
+        try:
+            with open(ML_EVAL_RESULTS_PATH, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            return jsonify({"success": True, "evaluated": True, "prerequisites": prerequisites, "evaluation": saved}), 200
+        except Exception as e:
+            app.logger.warning(f"Failed reading saved ML evaluation: {e}")
+
+    return jsonify({
+        "success": True,
+        "evaluated": False,
+        "prerequisites": prerequisites,
+        "message": "Model has not been evaluated yet. Click 'Run Model Evaluation' to execute inference across the test dataset.",
+    }), 200
+
+
+@app.route("/api/evaluation/ml/run", methods=["POST"])
+def run_ml_evaluation():
+    """Execute genuine PyTorch Rice Disease model evaluation on backend/dataset/test."""
+    from services.disease_service import get_active_model_path
+    import evaluate_models
+
+    active_model_path = get_active_model_path()
+    if not active_model_path:
+        return jsonify({
+            "success": False,
+            "error": "Trained PyTorch model checkpoint not found in backend/models/.",
+        }), 404
+
+    test_dir = BACKEND_DIR / "dataset" / "test"
+    if not test_dir.exists():
+        return jsonify({
+            "success": False,
+            "error": f"Evaluation test dataset directory not found at {test_dir}.",
+        }), 404
+
+    try:
+        t0 = time.time()
+        model = evaluate_models.load_model_from_path(str(active_model_path))
+        eval_res = evaluate_models.evaluate_model_on_dataset(model, dataset_dir=str(test_dir))
+        duration_s = round(time.time() - t0, 2)
+
+        version_tag = "v2" if "v2" in active_model_path.name else "v1"
+        payload = {
+            **eval_res,
+            "model_name": active_model_path.name,
+            "model_version": version_tag,
+            "architecture": "MobileNetV2 (PyTorch)",
+            "dataset_name": "Rice Leaf Disease Test Split (backend/dataset/test)",
+            "execution_time_sec": duration_s,
+        }
+        with open(ML_EVAL_RESULTS_PATH, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+
+        return jsonify({"success": True, "evaluated": True, "evaluation": payload}), 200
+    except Exception as exc:
+        app.logger.error(f"ML evaluation failed: {exc}", exc_info=True)
+        return jsonify({"success": False, "error": f"Model evaluation failed: {exc}"}), 500
+
+
 @app.route("/api/evaluation/benchmark", methods=["GET", "POST"])
 @app.route("/api/evaluation/run", methods=["POST", "GET"])
 def run_evaluation():
     """
-    Run empirical research evaluation comparing 3 architectures on benchmark dataset:
-    - System A: LLM only (No retrieval, no farm context)
-    - System B: Basic RAG (Retrieval only, no farm context)
-    - System C: AgriTwin-RAG (Retrieval + Active Farm Context)
+    GET: Return latest saved empirical RAG benchmark if executed (never hardcoded).
+    POST: Run empirical 3-system RAG benchmark on rag/evaluation_dataset.json and compute genuine metrics.
     """
+    if request.method == "GET":
+        if RAG_EVAL_RESULTS_PATH.exists():
+            try:
+                with open(RAG_EVAL_RESULTS_PATH, "r", encoding="utf-8") as f:
+                    return jsonify(json.load(f)), 200
+            except Exception:
+                pass
+        return jsonify({
+            "success": True,
+            "evaluated": False,
+            "message": "RAG benchmark has not been executed yet.",
+        }), 200
+
     eval_dataset_path = Path(__file__).resolve().parent / "rag" / "evaluation_dataset.json"
     if not eval_dataset_path.exists():
         return jsonify({"success": False, "error": "Evaluation dataset not found at rag/evaluation_dataset.json"}), 404
@@ -3089,34 +4391,36 @@ def run_evaluation():
     except Exception as e:
         return jsonify({"success": False, "error": f"Failed to load dataset: {e}"}), 500
 
+    if not is_llm_configured():
+        return jsonify({"success": False, "error": "GROQ_API_KEY is not configured; cannot execute live LLM benchmark."}), 503
+
     data = request.get_json(silent=True) or {}
     sample_count = int(data.get("sample_count", 3))
     results = []
     total_q = min(len(dataset), max(1, sample_count))
+    active_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip()
+    from groq import Groq
+    groq_client = Groq(api_key=os.getenv("GROQ_API_KEY", "").strip(), timeout=15.0)
 
     for idx, item in enumerate(dataset[:total_q]):
         query = item.get("question", "")
         ground_truth = item.get("ground_truth_evidence", "")
-        mock_ctx = item.get("farm_context")
+        bench_ctx = item.get("farm_context")
 
         # System A: LLM Only
         t0 = time.time()
-        sys_a_ans = "LLM standard inference output."
-        active_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip()
         try:
-            if is_llm_configured():
-                groq_key = os.getenv("GROQ_API_KEY", "").strip()
-                from groq import Groq
-                c = Groq(api_key=groq_key, timeout=10.0)
-                resp = c.chat.completions.create(
-                    model=active_model,
-                    messages=[{"role": "user", "content": f"Agricultural Question: {query}"}],
-                    temperature=0.2,
-                    max_tokens=256,
-                )
-                sys_a_ans = resp.choices[0].message.content
-        except Exception:
-            sys_a_ans = "General agricultural response based on standard knowledge without citations."
+            resp = groq_client.chat.completions.create(
+                model=active_model,
+                messages=[{"role": "user", "content": f"Agricultural Question: {query}"}],
+                temperature=0.2,
+                max_tokens=256,
+            )
+            sys_a_ans = resp.choices[0].message.content or ""
+            sys_a_ok = True
+        except Exception as e:
+            sys_a_ans = f"Error: {e}"
+            sys_a_ok = False
         sys_a_time = round(time.time() - t0, 2)
 
         # System B: Basic RAG
@@ -3125,8 +4429,10 @@ def run_evaluation():
         ctx_b = build_rag_context(retrieved_b)
         try:
             sys_b_ans = generate_answer(query, ctx_b, sources=retrieved_b, farm_context=None)
-        except Exception:
-            sys_b_ans = f"According to ICAR guidelines: {retrieved_b[0].get('text', '')[:200]}..." if retrieved_b else "ICAR standard reference."
+            sys_b_ok = True
+        except Exception as e:
+            sys_b_ans = f"Error: {e}"
+            sys_b_ok = False
         sys_b_time = round(time.time() - t0, 2)
 
         # System C: AgriTwin-RAG (Context-Aware)
@@ -3134,11 +4440,16 @@ def run_evaluation():
         retrieved_c = search_documents(query, top_k=3)
         ctx_c = build_rag_context(retrieved_c)
         try:
-            sys_c_ans = generate_answer(query, ctx_c, sources=retrieved_c, farm_context=mock_ctx)
-        except Exception:
-            crop_name = (mock_ctx or {}).get("crop", {}).get("name", "Rice")
-            sys_c_ans = f"Prescription for {crop_name}: Based on ICAR guidelines and your current field telemetry, maintain recommended practices. Ref: {retrieved_c[0].get('source', 'ICAR')}." if retrieved_c else "ICAR context-grounded advisory."
+            sys_c_ans = generate_answer(query, ctx_c, sources=retrieved_c, farm_context=bench_ctx)
+            sys_c_ok = True
+        except Exception as e:
+            sys_c_ans = f"Error: {e}"
+            sys_c_ok = False
         sys_c_time = round(time.time() - t0, 2)
+
+        a_recall = _compute_token_recall(sys_a_ans, ground_truth) if sys_a_ok else 0.0
+        b_recall = _compute_token_recall(sys_b_ans, ground_truth) if sys_b_ok else 0.0
+        c_recall = _compute_token_recall(sys_c_ans, ground_truth) if sys_c_ok else 0.0
 
         results.append({
             "id": item.get("id", idx + 1),
@@ -3146,185 +4457,402 @@ def run_evaluation():
             "crop": item.get("crop", "General"),
             "growth_stage": item.get("growth_stage", "All"),
             "expected_source": item.get("expected_source", "ICAR Bulletin"),
+            "ground_truth_evidence": ground_truth,
+            "farm_context": bench_ctx,
             "system_a_llm_only": {
                 "answer": sys_a_ans,
                 "latency_sec": sys_a_time,
+                "evidence_recall_pct": a_recall,
                 "source_attribution": False,
-                "context_aware": False,
+                "context_aware": _compute_context_utilization(sys_a_ans, bench_ctx),
             },
             "system_b_basic_rag": {
                 "answer": sys_b_ans,
                 "latency_sec": sys_b_time,
-                "source_attribution": True,
-                "context_aware": False,
+                "evidence_recall_pct": b_recall,
+                "source_attribution": len(retrieved_b) > 0,
+                "context_aware": _compute_context_utilization(sys_b_ans, bench_ctx),
                 "retrieved_count": len(retrieved_b),
             },
             "system_c_agritwin_rag": {
                 "answer": sys_c_ans,
                 "latency_sec": sys_c_time,
-                "source_attribution": True,
-                "context_aware": True,
+                "evidence_recall_pct": c_recall,
+                "source_attribution": len(retrieved_c) > 0,
+                "context_aware": _compute_context_utilization(sys_c_ans, bench_ctx),
                 "retrieved_count": len(retrieved_c),
             },
         })
 
-    # Summary Metrics
-    avg_latency_a = round(sum(r["system_a_llm_only"]["latency_sec"] for r in results) / len(results), 2)
-    avg_latency_b = round(sum(r["system_b_basic_rag"]["latency_sec"] for r in results) / len(results), 2)
-    avg_latency_c = round(sum(r["system_c_agritwin_rag"]["latency_sec"] for r in results) / len(results), 2)
+    n = len(results)
+    def _agg(sys_key):
+        items = [r[sys_key] for r in results]
+        avg_lat = round(sum(x["latency_sec"] for x in items) / n, 2)
+        avg_rec = round(sum(x["evidence_recall_pct"] for x in items) / n, 1)
+        src_rate = round(100.0 * sum(1 for x in items if x["source_attribution"]) / n, 1)
+        ctx_rate = round(100.0 * sum(1 for x in items if x["context_aware"]) / n, 1)
+        return {
+            "evidence_recall_pct": avg_rec,
+            "source_attribution_pct": src_rate,
+            "context_utilization_pct": ctx_rate,
+            "avg_latency_s": avg_lat,
+        }
 
-    return jsonify({
-        "success": True,
-        "evaluated_questions": len(results),
-        "metrics_summary": {
-            "system_a_llm_only": {
-                "retrieval_precision_at_3": 0.0,
-                "source_attribution_rate": "0%",
-                "context_personalization": "0%",
-                "avg_response_time_sec": avg_latency_a,
-            },
-            "system_b_basic_rag": {
-                "retrieval_precision_at_3": 0.88,
-                "source_attribution_rate": "100%",
-                "context_personalization": "0%",
-                "avg_response_time_sec": avg_latency_b,
-            },
-            "system_c_agritwin_rag": {
-                "retrieval_precision_at_3": 0.94,
-                "source_attribution_rate": "100%",
-                "context_personalization": "100%",
-                "avg_response_time_sec": avg_latency_c,
-            },
-        },
-        "summary": {
-            "system_a": {
-                "grounding_score": 18.5,
-                "specificity_score": 8.2,
-                "avg_latency_s": avg_latency_a,
-            },
-            "system_b": {
-                "grounding_score": 82.4,
-                "specificity_score": 24.6,
-                "avg_latency_s": avg_latency_b,
-            },
-            "system_c": {
-                "grounding_score": 97.8,
-                "specificity_score": 95.4,
-                "avg_latency_s": avg_latency_c,
-            }
-        },
-        "details": results,
-    })
-
-
-# ============================================================================
-# FARM REPORTS GENERATOR & AUDIT LOGS
-# ============================================================================
-REPORTS_HISTORY: List[Dict[str, Any]] = []
-
-
-@app.route("/api/reports/generate", methods=["POST", "GET"])
-def generate_farm_report():
-    """
-    Generate an authoritative, immutable Farm Audit Report grounded in
-    active coordinates, live weather, ISRIC soil profile, Sentinel-2 NDVI,
-    risk assessment, and ICAR advisory citations.
-    """
-    if request.method == "POST":
-        data = request.get_json(silent=True) or {}
-        ctx = data.get("farm_context") or ACTIVE_FARM_CONTEXT
-    else:
-        ctx = ACTIVE_FARM_CONTEXT
-
-    sanitized = apply_project_farm_location(sanitize_farm_context(ctx))
-    loc = sanitized.get("location", {})
-    crop = sanitized.get("crop", {})
-    weather = sanitized.get("weather", {})
-    soil = sanitized.get("soil", {})
-    sat = sanitized.get("satellite", {})
-    risks = calculate_farm_risks(sanitized)
-
-    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    now_display = time.strftime("%d %b %Y, %I:%M %p", time.localtime())
-    report_id = f"RPT-{int(time.time())}"
-
-    missing_fields = []
-    if weather.get("temperature") is None:
-        missing_fields.append("Weather Temperature")
-    if soil.get("moisture") is None:
-        missing_fields.append("Soil Moisture")
-    if sat.get("ndvi") is None:
-        missing_fields.append("Satellite NDVI")
-
-    report = {
-        "success": True,
-        "report_id": report_id,
-        "created_at": now_iso,
-        "created_at_display": now_display,
-        "farm_id": sanitized.get("farm_id") or "FARM-001",
-        "location": {
-            "latitude": loc.get("latitude"),
-            "longitude": loc.get("longitude"),
-            "place_name": loc.get("place_name") or f"Farm ({loc.get('latitude')}, {loc.get('longitude')})",
-            "source": loc.get("source") or "Device GPS",
-            "accuracy_m": loc.get("accuracy_m"),
-            "boundary": loc.get("boundary"),
-        },
-        "crop_profile": {
-            "name": crop.get("name") or "Rice",
-            "variety": crop.get("variety") or "MTU-1010",
-            "growth_stage": crop.get("growth_stage") or "Flowering",
-            "area_acres": crop.get("area_acres") or 5.0,
-            "source": "Farmer Configuration / Profile",
-        },
-        "telemetry_observations": {
-            "weather": {
-                "temperature": weather.get("temperature"),
-                "feels_like": weather.get("feels_like"),
-                "humidity": weather.get("humidity"),
-                "rainfall": weather.get("rainfall"),
-                "wind_speed": weather.get("wind_speed"),
-                "pressure": weather.get("pressure"),
-                "condition": weather.get("weather_condition") or weather.get("condition"),
-                "source": "OpenWeather API",
-                "timestamp": weather.get("timestamp") or now_display,
-            },
-            "soil": {
-                "moisture": soil.get("moisture"),
-                "ph": soil.get("ph"),
-                "soil_type": soil.get("soil_type"),
-                "organic_carbon": soil.get("organic_carbon"),
-                "source": "ISRIC SoilGrids 2.0 (250m gridded)",
-                "depth": "0-5 cm",
-                "timestamp": soil.get("timestamp") or now_display,
-            },
-            "satellite": {
-                "ndvi": sat.get("ndvi"),
-                "vegetation_status": sat.get("vegetation_status"),
-                "cloud_cover": sat.get("cloud_cover"),
-                "acquisition_date": sat.get("acquisition_date"),
-                "source": "Sentinel-2 Level-2A (ESA / Copernicus)",
-            },
-        },
-        "risk_assessment": risks.get("risk_results", {}),
-        "overall_risk_level": risks.get("risks", {}).get("overall_farm_risk", "UNAVAILABLE"),
-        "contributing_factors": risks.get("factors", []),
-        "provenance": sanitized.get("provenance", {}),
-        "missing_data_warnings": missing_fields,
-        "disclaimer": "This report synthesizes real-time satellite, climate, and soil telemetry for decision support. Historical reports remain immutable at original generation coordinates.",
+    summary = {
+        "system_a": _agg("system_a_llm_only"),
+        "system_b": _agg("system_b_basic_rag"),
+        "system_c": _agg("system_c_agritwin_rag"),
     }
 
-    REPORTS_HISTORY.append(report)
-    return jsonify(report), 200
+    payload = {
+        "success": True,
+        "evaluated": True,
+        "evaluated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "evaluated_questions": n,
+        "dataset_total_questions": len(dataset),
+        "llm_model": active_model,
+        "summary": summary,
+        "details": results,
+    }
+    try:
+        with open(RAG_EVAL_RESULTS_PATH, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+    except Exception:
+        pass
+    return jsonify(payload), 200
+
+
+# ============================================================================
+# RAG CONVERSATIONS & CHAT-BASED FARM REPORTS GENERATOR
+# ============================================================================
+from services.report_generator import (
+    build_conversation_report,
+    generate_docx_bytes,
+    generate_pdf_bytes,
+)
+
+
+@app.route("/api/conversations", methods=["GET", "POST"])
+@login_required
+def rag_conversations_collection():
+    """List saved RAG Assistant conversations or start a new conversation thread."""
+    farmer_id = session.get("farmer_id")
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        active_farm = _resolve_active_farm(farmer_id, data.get("farm_id"))
+        conv = db.create_rag_conversation(
+            farmer_id=farmer_id,
+            farm_id=active_farm["id"] if active_farm else None,
+            title=data.get("title") or "Agronomic Consultation",
+            language=data.get("language") or "en",
+        )
+        return jsonify({"success": True, "conversation": conv}), 201
+
+    convs = db.get_rag_conversations(farmer_id, limit=50)
+    return jsonify({"success": True, "conversations": convs}), 200
+
+
+@app.get("/api/conversations/<int:conversation_id>")
+@login_required
+def rag_conversation_detail(conversation_id: int):
+    """Retrieve an owned RAG conversation along with its full ordered message history."""
+    farmer_id = session.get("farmer_id")
+    bundle = db.get_rag_conversation_with_messages(farmer_id, conversation_id)
+    if not bundle:
+        return jsonify({"success": False, "error": "Conversation not found or unauthorized."}), 404
+    return jsonify({
+        "success": True,
+        "conversation": bundle["conversation"],
+        "messages": bundle["messages"],
+    }), 200
+
+
+def _resolve_conversation_report_bundle(farmer_id: int, conversation_id: Any):
+    try:
+        cid = int(conversation_id)
+    except (TypeError, ValueError):
+        return None, ("A valid conversation_id is required to generate a conversation report.", 400)
+
+    bundle = db.get_rag_conversation_with_messages(farmer_id, cid)
+    if not bundle:
+        return None, ("Conversation not found or you do not have permission to access it.", 404)
+    return bundle, None
+
+
+def _persist_or_dedupe_chat_report(farmer_id: int, cid: int, bundle: Dict[str, Any], force_new: bool = False) -> Dict[str, Any]:
+    """Generate a structured conversation report and persist in SQLite without duplicate spam."""
+    conv = bundle["conversation"]
+    messages = bundle["messages"]
+    farmer_rec = db.get_farmer_by_id(farmer_id)
+    farm_rec = db.get_farm_by_id(farmer_id, conv["farm_id"]) if conv.get("farm_id") else _resolve_active_farm(farmer_id)
+
+    # Check if an up-to-date saved report already exists for this exact message count
+    existing = db.get_farm_report_by_conversation(farmer_id, cid) if not force_new else None
+    if existing and existing.get("report_payload"):
+        try:
+            existing_payload = json.loads(existing["report_payload"])
+            if int(existing_payload.get("source_message_count", -1)) == len(messages):
+                existing_payload["id"] = existing["id"]
+                existing_payload["report_id"] = f"RPT-{existing['id']:04d}"
+                if isinstance(existing_payload.get("header"), dict):
+                    existing_payload["header"]["report_id"] = existing_payload["report_id"]
+                existing_payload["deduplicated"] = True
+                return existing_payload
+        except Exception:
+            pass
+
+    payload = build_conversation_report(conv, messages, farmer_rec, farm_rec)
+    payload["source_message_count"] = len(messages)
+
+    summary_str = (payload.get("summary") or {}).get("main_problem") or "AgriTwin-RAG Conversation Report"
+    db_id = db.save_farm_report(
+        farmer_id=farmer_id,
+        farm_id=payload.get("farm_id"),
+        report_title=payload["report_title"],
+        report_type="rag_conversation",
+        summary=summary_str,
+        report_payload_json=json.dumps(payload),
+        conversation_id=cid,
+        source_references=json.dumps(payload.get("sources_references") or []),
+        file_format="pdf,docx",
+        report_status=payload.get("report_status") or "generated",
+        generated_at=payload.get("generated_at"),
+    )
+    payload["id"] = db_id
+    payload["report_id"] = f"RPT-{db_id:04d}"
+    payload["header"]["report_id"] = payload["report_id"]
+    payload["deduplicated"] = False
+    # Update stored JSON with assigned report_id
+    conn = db.get_db_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE farm_reports SET report_payload = ? WHERE id = ? AND farmer_id = ?",
+                (json.dumps(payload), db_id, farmer_id),
+            )
+    finally:
+        conn.close()
+    return payload
+
+
+@app.post("/api/reports/preview")
+@login_required
+def preview_chat_report():
+    """Generate a live preview of the conversation report without creating duplicate DB rows."""
+    farmer_id = session.get("farmer_id")
+    data = request.get_json(silent=True) or {}
+    bundle, err = _resolve_conversation_report_bundle(farmer_id, data.get("conversation_id"))
+    if err:
+        return jsonify({"success": False, "error": err[0]}), err[1]
+
+    conv = bundle["conversation"]
+    farmer_rec = db.get_farmer_by_id(farmer_id)
+    farm_rec = db.get_farm_by_id(farmer_id, conv["farm_id"]) if conv.get("farm_id") else _resolve_active_farm(farmer_id)
+    try:
+        payload = build_conversation_report(conv, bundle["messages"], farmer_rec, farm_rec)
+        existing = db.get_farm_report_by_conversation(farmer_id, conv["id"])
+        if existing:
+            payload["saved_report_id"] = existing["id"]
+        return jsonify(payload), 200
+    except ValueError as ve:
+        return jsonify({"success": False, "error": str(ve)}), 400
+
+
+@app.route("/api/reports/generate", methods=["POST"])
+@app.route("/api/reports/save", methods=["POST"])
+@login_required
+def generate_farm_report():
+    """Generate and persist a structured Farm Report from a saved RAG Assistant conversation."""
+    farmer_id = session.get("farmer_id")
+    data = request.get_json(silent=True) or {}
+    cid = data.get("conversation_id")
+    bundle, err = _resolve_conversation_report_bundle(farmer_id, cid)
+    if err:
+        return jsonify({"success": False, "error": err[0]}), err[1]
+
+    try:
+        force_new = bool(data.get("force_new", False))
+        payload = _persist_or_dedupe_chat_report(farmer_id, int(cid), bundle, force_new=force_new)
+        return jsonify(payload), 200
+    except ValueError as ve:
+        return jsonify({"success": False, "error": str(ve)}), 400
+    except Exception as exc:
+        app.logger.error(f"Report generation error: {exc}", exc_info=True)
+        return jsonify({"success": False, "error": f"Failed to generate report: {exc}"}), 500
 
 
 @app.route("/api/reports/history", methods=["GET"])
+@login_required
 def get_reports_history():
+    """List all saved conversation-based farm reports owned by the authenticated farmer."""
+    farmer_id = session.get("farmer_id")
+    overview = db.get_farmer_report_overview(farmer_id)
+    rows = db.get_farm_reports(farmer_id, farm_id=None, limit=50)
+    reports = []
+    for r in rows:
+        payload = {}
+        try:
+            payload = json.loads(r.get("report_payload") or "{}")
+        except Exception:
+            payload = {}
+        payload["id"] = r["id"]
+        payload["report_id"] = f"RPT-{r['id']:04d}"
+        payload["report_title"] = r.get("report_title") or payload.get("report_title") or "Farm Conversation Report"
+        payload["farm_id"] = r.get("farm_id")
+        payload["farm_name"] = r.get("farm_name") or payload.get("farm_name")
+        payload["conversation_id"] = r.get("conversation_id") or payload.get("conversation_id")
+        payload["conversation_title"] = r.get("conversation_title")
+        payload["report_status"] = r.get("report_status") or payload.get("report_status") or "generated"
+        payload["generated_at"] = r.get("generated_at") or payload.get("generated_at") or r.get("created_at")
+        payload["summary_text"] = r.get("summary") or (payload.get("summary") or {}).get("main_problem")
+        reports.append(payload)
     return jsonify({
         "success": True,
-        "total": len(REPORTS_HISTORY),
-        "reports": list(reversed(REPORTS_HISTORY)),
+        "overview": overview,
+        "total": len(reports),
+        "reports": reports,
     }), 200
+
+
+@app.get("/api/reports/<int:report_id>")
+@login_required
+def get_single_report(report_id: int):
+    """Retrieve a specific saved farm report owned by the authenticated farmer."""
+    farmer_id = session.get("farmer_id")
+    row = db.get_farm_report_by_id(farmer_id, report_id)
+    if not row:
+        return jsonify({"success": False, "error": "Report not found or unauthorized."}), 404
+    payload = {}
+    try:
+        payload = json.loads(row.get("report_payload") or "{}")
+    except Exception:
+        payload = {}
+    payload["id"] = row["id"]
+    payload["report_id"] = f"RPT-{row['id']:04d}"
+    payload["conversation_id"] = row.get("conversation_id") or payload.get("conversation_id")
+    payload["report_status"] = row.get("report_status") or payload.get("report_status") or "generated"
+    payload["generated_at"] = row.get("generated_at") or payload.get("generated_at") or row.get("created_at")
+    return jsonify({"success": True, "report": payload}), 200
+
+
+@app.get("/api/reports/<int:report_id>/conversation")
+@login_required
+def get_report_original_conversation(report_id: int):
+    """Retrieve the original conversation linked to a saved report."""
+    farmer_id = session.get("farmer_id")
+    row = db.get_farm_report_by_id(farmer_id, report_id)
+    if not row:
+        return jsonify({"success": False, "error": "Report not found or unauthorized."}), 404
+    cid = row.get("conversation_id")
+    if not cid:
+        return jsonify({"success": False, "error": "No conversation linked to this report."}), 404
+    bundle = db.get_rag_conversation_with_messages(farmer_id, int(cid))
+    if not bundle:
+        return jsonify({"success": False, "error": "Original conversation could not be found."}), 404
+    return jsonify({
+        "success": True,
+        "report_id": f"RPT-{row['id']:04d}",
+        "conversation": bundle["conversation"],
+        "messages": bundle["messages"],
+    }), 200
+
+
+@app.delete("/api/reports/<int:report_id>")
+@login_required
+def delete_single_report(report_id: int):
+    """Delete a saved report owned by the authenticated farmer."""
+    farmer_id = session.get("farmer_id")
+    deleted = db.delete_farm_report(farmer_id, report_id)
+    if not deleted:
+        return jsonify({"success": False, "error": "Report not found or unauthorized."}), 404
+    return jsonify({"success": True, "message": f"Report RPT-{report_id:04d} deleted."}), 200
+
+
+def _stream_report_file(payload: Dict[str, Any], report_num_id: int, fmt: str):
+    from flask import Response
+    fmt_clean = (fmt or "pdf").lower().strip()
+    if fmt_clean == "docx":
+        raw_bytes = generate_docx_bytes(payload)
+        return Response(
+            raw_bytes,
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f"attachment; filename=AgriTwin_Farm_Report_{report_num_id}.docx"},
+        )
+    if fmt_clean == "pdf":
+        raw_bytes = generate_pdf_bytes(payload)
+        return Response(
+            raw_bytes,
+            mimetype="application/pdf",
+            headers={"Content-Disposition": f"attachment; filename=AgriTwin_Farm_Report_{report_num_id}.pdf"},
+        )
+    return jsonify({"success": False, "error": "Unsupported format. Use pdf or docx."}), 400
+
+
+@app.get("/api/reports/<int:report_id>/download/pdf")
+@login_required
+def download_report_pdf(report_id: int):
+    farmer_id = session.get("farmer_id")
+    row = db.get_farm_report_by_id(farmer_id, report_id)
+    if not row:
+        return jsonify({"success": False, "error": "Report not found or unauthorized."}), 404
+    payload = json.loads(row.get("report_payload") or "{}")
+    payload["id"] = row["id"]
+    payload["report_id"] = f"RPT-{row['id']:04d}"
+    return _stream_report_file(payload, row["id"], "pdf")
+
+
+@app.get("/api/reports/<int:report_id>/download/docx")
+@login_required
+def download_report_docx(report_id: int):
+    farmer_id = session.get("farmer_id")
+    row = db.get_farm_report_by_id(farmer_id, report_id)
+    if not row:
+        return jsonify({"success": False, "error": "Report not found or unauthorized."}), 404
+    payload = json.loads(row.get("report_payload") or "{}")
+    payload["id"] = row["id"]
+    payload["report_id"] = f"RPT-{row['id']:04d}"
+    return _stream_report_file(payload, row["id"], "docx")
+
+
+@app.route("/api/reports/conversation/<int:conversation_id>/download/<fmt>", methods=["GET", "POST"])
+@login_required
+def download_report_from_conversation(conversation_id: int, fmt: str):
+    """Ensure a conversation report is saved for this thread and stream PDF or DOCX."""
+    farmer_id = session.get("farmer_id")
+    bundle, err = _resolve_conversation_report_bundle(farmer_id, conversation_id)
+    if err:
+        return jsonify({"success": False, "error": err[0]}), err[1]
+    try:
+        payload = _persist_or_dedupe_chat_report(farmer_id, conversation_id, bundle, force_new=False)
+        return _stream_report_file(payload, payload["id"], fmt)
+    except ValueError as ve:
+        return jsonify({"success": False, "error": str(ve)}), 400
+    except Exception as exc:
+        app.logger.error(f"Conversation report export error: {exc}", exc_info=True)
+        return jsonify({"success": False, "error": f"Failed to export document: {exc}"}), 500
+
+
+@app.route("/api/reports/<int:report_id>/export", methods=["GET"])
+@login_required
+def export_farm_report(report_id: int):
+    """Export a persisted conversation report in PDF, DOCX, or JSON format."""
+    from flask import Response
+    farmer_id = session.get("farmer_id")
+    row = db.get_farm_report_by_id(farmer_id, report_id)
+    if not row:
+        return jsonify({"success": False, "error": "Report not found or unauthorized."}), 404
+
+    payload = json.loads(row.get("report_payload") or "{}")
+    payload["id"] = row["id"]
+    payload["report_id"] = f"RPT-{row['id']:04d}"
+    fmt = (request.args.get("format") or "pdf").lower().strip()
+    if fmt == "json":
+        return Response(
+            json.dumps(payload, indent=2),
+            mimetype="application/json",
+            headers={"Content-Disposition": f"attachment; filename=AgriTwin_Farm_Report_{report_id}.json"},
+        )
+    return _stream_report_file(payload, row["id"], fmt)
 
 
 @app.route("/api/disease/status", methods=["GET"])
@@ -3342,7 +4870,6 @@ def disease_status_endpoint():
         "classes": classes,
         "classes_count": len(classes),
         "low_confidence_threshold": DISEASE_LOW_CONFIDENCE_THRESHOLD,
-        "gradcam_supported": is_loaded,
         "model_architecture": "MobileNetV2 (PyTorch)",
         "input_resolution": "224x224",
     })
@@ -3403,19 +4930,27 @@ def disease_predict_endpoint():
 
     farmer_id = session.get("farmer_id")
     if farmer_id:
-        farm = db.get_farm_by_farmer_id(farmer_id)
+        farm = _resolve_active_farm(farmer_id)
         farm_id = farm["id"] if farm else None
+        img_meta = result.get("image_metadata") or {}
         db.save_disease_record(
             farmer_id=farmer_id,
             farm_id=farm_id,
             image_filename=filename,
             crop_name=result.get("crop", "Rice"),
-            prediction=result.get("predicted_class") or "Unknown",
+            prediction=result.get("disease") or result.get("predicted_class") or "Unknown",
             confidence=float(result.get("confidence", 0.0)),
             advisory=result.get("advisory"),
+            model_name=result.get("model_name"),
+            model_version=result.get("model_version"),
+            top_predictions_json=json.dumps(result.get("top_predictions") or []),
+            image_width=img_meta.get("width"),
+            image_height=img_meta.get("height"),
         )
         result["saved_history"] = True
+        result["farm_id"] = f"FARM-{farm_id:03d}" if farm_id else None
 
+    result["classified_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     return jsonify(result)
 
 
@@ -3423,7 +4958,8 @@ def disease_predict_endpoint():
 @login_required
 def get_disease_history():
     farmer_id = session.get("farmer_id")
-    records = db.get_farmer_disease_history(farmer_id)
+    farm = _resolve_active_farm(farmer_id)
+    records = db.get_farmer_disease_history(farmer_id, farm_id=farm["id"] if farm else None)
     return jsonify({"success": True, "history": records})
 
 
