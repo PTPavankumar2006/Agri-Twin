@@ -32,12 +32,6 @@ backend/rag/chroma_db_test/
 backend/database/*.db
 *.db
 
-# ML model weights (large binary files - use Git LFS or store separately)
-backend/models/*.pth
-backend/models/*.pt
-models/*.pth
-models/*.pt
-
 # Feedback and evaluation logs (may contain real usage data)
 backend/feedback_log.json
 feedback_log.json
