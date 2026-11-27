@@ -1,239 +1,161 @@
-# 🌾 AgriTwin-RAG
+# AgriTwin-RAG
 
-**AgriTwin-RAG** is an AI-powered Agricultural Intelligence Platform that combines a Retrieval-Augmented Generation (RAG) chatbot with real-time environmental data, crop disease detection, satellite imagery, and digital twin simulation — all in a unified web dashboard for farmers and agronomists.
+AgriTwin-RAG is an agricultural intelligence web application for farmers and agronomists. It combines farm-aware agricultural question answering with weather, soil, satellite, crop-disease, reporting, and digital-twin features in one dashboard.
 
----
+## Problem statement
 
-## ✨ Features
+Farm decisions often require information from several disconnected sources: agricultural guidance, local weather, soil conditions, crop-health observations, and farm records. AgriTwin-RAG brings these capabilities together and uses farm context to make its guidance more relevant.
 
-| Feature | Description |
-|---|---|
-| 🤖 **RAG Assistant** | Chat with an AI trained on ICAR agricultural documents; ask crop management, pest control, and soil health questions in natural language |
-| 🌤️ **Weather Intelligence** | Real-time weather via OpenWeatherMap API with agricultural advisories |
-| 🛰️ **Satellite Imagery** | NDVI, NDMI, and EVI indices from Microsoft Planetary Computer (Sentinel-2) |
-| 🌿 **Crop Disease Detection** | ML-powered rice disease identification from uploaded images (custom-trained CNN) |
-| 📊 **Dashboard** | Unified agricultural intelligence dashboard with live sensor metrics and activity feed |
-| 📋 **Farm Reports** | Automatically generate and download professional PDF reports from RAG chat conversations |
-| 🌍 **Soil Analysis** | Soil property lookup by GPS coordinates using global ISRIC SoilGrids API |
-| 🔮 **Digital Twin** | IoT sensor simulation and threshold alert monitoring |
-| 📈 **Model Evaluation** | RAG and ML model performance metrics and benchmarks |
+## Features
 
----
+- Agricultural Q&A using retrieval-augmented generation (RAG), a local document collection, and the Groq API.
+- Farm accounts, profiles, farm locations, and records stored in SQLite.
+- Current weather and forecasts, soil properties, and satellite vegetation observations.
+- Rice disease image classification using the included PyTorch model weights.
+- Farm dashboard, digital-twin and risk views, feedback, and PDF/DOCX reports.
+- Location search and reverse geocoding, with external map/geocoding integrations.
+- Evaluation and diagnostic scripts for backend, RAG, and disease-detection behavior.
 
-## 📁 Project Structure
+## Technologies and architecture
 
-```
+- **Backend:** Python 3.10+, Flask, SQLite, and the dependencies in `backend/requirements.txt`.
+- **RAG:** ChromaDB, Sentence Transformers (`all-MiniLM-L6-v2`), agricultural document data, and Groq for language-model responses.
+- **Disease detection:** PyTorch, torchvision, and the included rice-disease model weights.
+- **Frontend:** Static HTML, CSS, and vanilla JavaScript. There is no React build or Node.js package manifest.
+- **External services:** Groq, OpenWeatherMap, Google Maps (with a geocoding fallback), Microsoft Planetary Computer, and ISRIC SoilGrids.
+
+The browser UI calls the Flask API. Flask serves the frontend pages and assets, manages sessions and SQLite persistence, and coordinates the external services and local ML/RAG components. The SQLite database is created and initialized by `backend/database/db.py`.
+
+There are no Java/Spring Boot components, frontend package lockfiles, Docker files, or deployment workflow files in this project.
+
+## Project structure
+
+```text
 AgriTwin-RAG/
-├── backend/                    # Python Flask API server
-│   ├── app.py                  # Main Flask application (all routes)
-│   ├── requirements.txt        # Python dependencies
-│   ├── .env                    # 🔒 Local secrets — NEVER commit (see .env.example)
-│   ├── database/
-│   │   └── db.py               # SQLite ORM and schema management
-│   ├── rag/
-│   │   ├── llm_service.py      # Groq LLM integration
-│   │   ├── retriever.py        # ChromaDB vector retrieval
-│   │   ├── query_router.py     # Intent classification and routing
-│   │   ├── farm_context.py     # Farm-aware context injection
-│   │   ├── documents/          # Source PDFs (ICAR crop management guides)
-│   │   └── chroma_db/          # 🔒 Generated vector DB — not committed
-│   ├── services/
-│   │   ├── disease_service.py  # Crop disease ML inference service
-│   │   └── report_generator.py # Chat-to-PDF report generation
-│   ├── models/                 # 🔒 Trained .pth weights — not committed (large files)
-│   └── dataset/                # Training dataset metadata
-├── frontend/                   # Static HTML/CSS/JS web application
-│   ├── index.html              # Landing page
-│   ├── login.html              # Authentication page
-│   ├── dashboard.html          # Main dashboard
-│   ├── assistant.html          # RAG chat interface
-│   ├── weather.html            # Weather page
-│   ├── satellite.html          # Satellite imagery page
-│   ├── crop-disease.html       # Disease detection page
-│   ├── soil.html               # Soil analysis page
-│   ├── digital-twin.html       # Digital twin simulator
-│   ├── prediction.html         # Crop yield prediction
-│   ├── reports.html            # Farm reports management
-│   ├── evaluation.html         # Model evaluation metrics
-│   ├── settings.html           # Settings & provenance
-│   ├── location.html           # Location configuration
-│   ├── css/
-│   │   └── style.css           # Global styles (green agricultural theme)
-│   └── js/
-│       ├── api.js              # Backend API client
-│       ├── app.js              # App initialization and navigation
-│       ├── auth.js             # Authentication management
-│       ├── crop-disease.js     # Disease detection UI logic
-│       ├── farmState.js        # Farm state management
-│       └── location.js         # Geolocation utilities
-├── data/                       # Training images (large datasets — gitignored)
-├── scripts/                    # Utility and test scripts
-├── .env.example                # Environment variable template (commit this)
-├── .gitignore                  # Git exclusion rules
-└── README.md                   # This file
+├── backend/
+│   ├── app.py                   # Flask application, pages, and API routes
+│   ├── requirements.txt         # Python dependencies
+│   ├── database/db.py           # SQLite schema and persistence
+│   ├── dataset/                 # Disease image dataset and metadata
+│   ├── models/                  # Class names and rice disease model weights
+│   ├── rag/                     # RAG pipeline, document, and embedding inputs
+│   │   ├── documents/           # Agricultural source document
+│   │   └── store_chroma.py      # Builds the local ChromaDB collection
+│   ├── services/                # Disease inference and report generation
+│   └── test_*.py                # Backend tests and integration checks
+├── data/                        # Additional project data
+├── frontend/                    # HTML pages, CSS, and JavaScript
+├── scripts/                     # Security and satellite utility scripts
+├── .env.example                 # Names and placeholders for runtime settings
+├── .gitignore
+└── README.md
 ```
 
----
+## Installation
 
-## 🚀 Quick Start
+Prerequisites: Python 3.10 or later, pip, and a modern browser. From the repository root, create and activate a virtual environment, then install the backend dependencies:
 
-### Prerequisites
-
-- Python 3.10+
-- pip
-- A modern web browser
-- API keys (see [Environment Variables](#environment-variables))
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/punatiganesh/AgriTwin-RAG.git
-cd AgriTwin-RAG
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
 ```
 
-### 2. Set up the Python environment
+If PowerShell prevents activation, use the virtual environment's interpreter directly:
 
-```bash
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+```
+
+## Environment and API configuration
+
+Copy `.env.example` to `backend/.env` and set values locally. Do not commit `.env` or paste credentials into source code.
+
+| Variable | Purpose |
+|---|---|
+| `SECRET_KEY` | Required Flask session-signing secret. Generate a unique random value for each environment. |
+| `GROQ_API_KEY` | Enables Groq-backed RAG answers and related language-model features. |
+| `GROQ_MODEL` | Groq model identifier; defaults to the value in `.env.example`. |
+| `OPENWEATHER_API_KEY` | Enables live OpenWeatherMap weather data. |
+| `GOOGLE_MAPS_API_KEY` | Optional map/geocoding integration; location lookup has a fallback. |
+| `PLANETARY_COMPUTER_API_KEY` | Optional Planetary Computer credential for satellite features. |
+| `SATELLITE_API_KEY` | Optional alternate satellite credential name supported by the backend. |
+| `ALLOWED_ORIGINS` | Comma-separated browser origins allowed to call the API. |
+| `FRONTEND_URL` | Optional frontend origin used when Flask redirects between pages. |
+
+Generate a session secret with:
+
+```powershell
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+API keys are only needed for the corresponding live integrations. Do not put secret keys in frontend JavaScript; browser code is public.
+
+## Database setup
+
+The application uses SQLite and initializes its schema automatically when the backend starts. The local database is written to `backend/database/agritwin.db`; it contains user and farm data and is intentionally excluded from Git. Back up or provision persistent storage for this file in deployments.
+
+## Build the local RAG database
+
+The generated ChromaDB directory is intentionally not tracked. The repository includes the precomputed embedding input used by the storage script. From the repository root, build the local collection before using RAG retrieval:
+
+```powershell
+python backend\rag\store_chroma.py
+```
+
+This writes the generated collection under `backend/rag/chroma_db/`. Re-run the script when replacing or regenerating the embedded chunks.
+
+## Run the application
+
+Start the backend from the `backend` directory so it loads `backend/.env`:
+
+```powershell
 cd backend
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# macOS/Linux:
-source .venv/bin/activate
-
-pip install -r requirements.txt
-```
-
-### 3. Configure environment variables
-
-```bash
-# Copy the template
-cp ../.env.example .env   # (or copy .env.example to backend/.env on Windows)
-
-# Edit backend/.env and fill in your API keys
-```
-
-See [Environment Variables](#environment-variables) for details.
-
-### 4. Start the backend server
-
-```bash
-# From the backend/ directory, with virtual env active:
 python app.py
 ```
 
-The server starts at `http://127.0.0.1:5000`.
+The development server binds to `http://127.0.0.1:5000`. Open that URL in a browser; Flask serves the frontend pages and API from the same origin. The frontend can also be served separately for development, but configure `ALLOWED_ORIGINS` and the frontend API base URL for that setup.
 
-### 5. Open the frontend
+To serve only the frontend separately, run this from the repository root:
 
-Open `frontend/index.html` in a browser, or serve it with a static file server:
-
-```bash
-# Using Python's built-in server (from project root):
+```powershell
 python -m http.server 5500 --directory frontend
-# Then open: http://127.0.0.1:5500
 ```
 
-> **Note:** The frontend expects the Flask backend at `http://127.0.0.1:5000`. Both must be running simultaneously.
+Open `http://127.0.0.1:5500/login.html`, then set the backend URL in the browser console and reload:
 
----
+```javascript
+localStorage.setItem("agritwin_api_base_url", "http://127.0.0.1:5000");
+```
 
-## 🔑 Environment Variables
+The default `ALLOWED_ORIGINS` in `.env.example` includes the local frontend origins.
 
-Create `backend/.env` based on `.env.example`:
+The API includes authentication and account routes, farm/location and dashboard routes, weather and soil data, satellite observations, RAG chat, disease detection, predictions, and report generation. Routes are defined in `backend/app.py`.
 
-| Variable | Required | Description |
-|---|---|---|
-| `SECRET_KEY` | ✅ Yes | Flask session secret key — use a long random string |
-| `GROQ_API_KEY` | ✅ Yes | [Groq Cloud](https://console.groq.com) API key for LLM inference |
-| `GROQ_MODEL` | ✅ Yes | Groq model name (e.g. `llama-3.1-8b-instant`) |
-| `OPENWEATHER_API_KEY` | ✅ Yes | [OpenWeatherMap](https://openweathermap.org/api) API key |
-| `GOOGLE_MAPS_API_KEY` | ✅ Yes | [Google Maps](https://developers.google.com/maps) API key (for geocoding) |
-| `PLANETARY_COMPUTER_API_KEY` | ⬜ Optional | [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/) key for Sentinel-2 imagery |
-| `ALLOWED_ORIGINS` | ⬜ Optional | Comma-separated CORS origins (defaults to localhost:5000 and localhost:5500) |
+## Tests
 
----
+Run focused local tests from `backend` with the virtual environment active:
 
-## 🏗️ Technology Stack
+```powershell
+python -m unittest test_auth_system test_database_initialization test_weather_configuration
+```
 
-| Layer | Technology |
-|---|---|
-| **Backend** | Python 3.10, Flask, SQLite |
-| **RAG Pipeline** | ChromaDB, sentence-transformers, Groq LLM API |
-| **ML/CV** | PyTorch, torchvision (custom CNN for rice disease) |
-| **Weather** | OpenWeatherMap API |
-| **Satellite** | Microsoft Planetary Computer (Sentinel-2 / STAC) |
-| **Soil** | ISRIC SoilGrids REST API |
-| **Frontend** | HTML5, CSS3, Vanilla JavaScript, Chart.js |
-| **Reports** | ReportLab (PDF generation) |
-| **Auth** | Flask sessions with bcrypt password hashing |
+The repository also contains integration and diagnostic scripts. Some require the Flask server, configured third-party API keys, model/data files, or network access; run those only when their prerequisites are available.
 
----
+## Deployment
 
-## 🌐 Backend API Endpoints
+No container, CI/CD, or hosting configuration is included. For deployment:
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/auth/register` | User registration |
-| `POST` | `/api/auth/login` | User login |
-| `POST` | `/api/auth/logout` | User logout |
-| `GET` | `/api/auth/status` | Session status |
-| `POST` | `/api/chat` | RAG chat message |
-| `GET` | `/api/chat/history` | Chat history for current session |
-| `GET` | `/api/chat/sessions` | All past chat sessions |
-| `POST` | `/api/reports/generate` | Generate PDF report from chat session |
-| `GET` | `/api/reports/list` | List all generated reports |
-| `GET` | `/api/reports/download/<id>` | Download a report PDF |
-| `GET` | `/api/weather` | Current weather by coordinates |
-| `POST` | `/api/disease/detect` | Crop disease detection from image upload |
-| `GET` | `/api/satellite/imagery` | Satellite indices for a location |
-| `GET` | `/api/soil/properties` | Soil properties by coordinates |
-| `GET` | `/api/dashboard/metrics` | Dashboard summary metrics |
-| `GET` | `/api/dashboard/activity` | Recent activity feed |
-| `GET` | `/api/evaluation/results` | ML and RAG evaluation results |
+1. Use a production WSGI server rather than Flask's development server.
+2. Provide `SECRET_KEY` and integration credentials through the hosting platform's secret manager.
+3. Configure `ALLOWED_ORIGINS` for the deployed frontend and serve both frontend and API over HTTPS.
+4. Persist and back up the SQLite database, and provision the generated ChromaDB collection.
+5. Confirm the runtime has sufficient memory and storage for PyTorch, the embedding model, and disease-model inference.
+6. Verify rights to redistribute the included document and image datasets; this repository does not include a license file.
 
----
+## Security
 
-## 🗄️ Database
-
-AgriTwin-RAG uses **SQLite** (`backend/database/agritwin.db`) managed via `backend/database/db.py`.
-
-The database is **automatically initialized** on first run with the required schema.
-
-> ⚠️ `agritwin.db` is excluded from version control (contains real user data). The schema is recreated from `db.py` on first startup.
-
----
-
-## 🤖 ML Model — Rice Disease Detection
-
-The crop disease model (`backend/models/rice_disease_model.pth`) is a custom-trained CNN (torchvision ResNet backbone) for multi-class rice disease classification.
-
-> ⚠️ Large model weights (`.pth` files) are **not stored in this repository** due to size constraints. Place trained weights in `backend/models/` before running the disease detection feature.
-
----
-
-## 🚢 Deployment Notes
-
-For production deployment:
-
-1. **Change the Flask host:** In `backend/app.py`, update the `app.run()` call:
-   ```python
-   app.run(host="0.0.0.0", port=5000, debug=False)
-   ```
-2. **Set `SECRET_KEY`** to a cryptographically random value.
-3. **Set `ALLOWED_ORIGINS`** in `.env` to your actual frontend domain.
-4. **Use a production WSGI server** (Gunicorn, uWSGI) instead of `app.run()`.
-5. **Serve the frontend** via Nginx or a CDN.
-6. **Store model weights** via Git LFS or an artifact store (S3, GCS).
-
----
-
-## 📄 License
-
-This project is for educational and research purposes.
-
----
-
-## 👨‍💻 Author
-
-**Punati Ganesh** — AgriTwin-RAG Agricultural Intelligence Platform
+- `.env`, virtual environments, SQLite databases, generated ChromaDB data, caches, and common build outputs are ignored by Git.
+- `.env.example` contains placeholders only. Generate a new `SECRET_KEY` and use private credentials for each deployment.
+- Never expose provider credentials in browser code or commit them to the repository.
+- If a credential was previously published or used in an exposed environment, revoke or rotate it.

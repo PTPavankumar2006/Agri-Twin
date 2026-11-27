@@ -7,9 +7,20 @@
 .venv/
 venv/
 
+# JavaScript dependencies and generated frontend builds
+node_modules/
+dist/
+build/
+coverage/
+
 # Python cache
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # ChromaDB generated database (root-level and backend path)
 rag/chroma_db/
@@ -34,6 +45,7 @@ feedback_log.json
 # OS files
 .DS_Store
 Thumbs.db
+*.log
 
 # IDE settings
 .vscode/

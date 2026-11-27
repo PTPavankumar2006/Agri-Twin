@@ -142,7 +142,7 @@ app = Flask(__name__)
 app.logger.setLevel(logging.INFO)
 SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
 if not SECRET_KEY:
-    raise RuntimeError("SECRET_KEY is required. Set it in the environment.")
+    raise RuntimeError("SECRET_KEY is required. Set it in backend/.env or the environment.")
 app.secret_key = SECRET_KEY
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
