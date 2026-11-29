@@ -20,13 +20,97 @@ import sys
 import os
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 # Configure utf-8 stdout encoding for Windows
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from app import app, ACTIVE_FARM_CONTEXT, WEATHER_CACHE, SOIL_CACHE, NDVI_CACHE
+from app import (
+    app,
+    ACTIVE_FARM_CONTEXT,
+    WEATHER_CACHE,
+    SOIL_CACHE,
+    NDVI_CACHE,
+    SOILGRIDS_PROPERTIES,
+    fetch_soil_data_internal,
+    fetch_soilgrids_layer,
+)
 from database.db import get_farm_by_farmer_id, get_farmer_by_id
+
+
+class SoilGridsLayerTests(unittest.TestCase):
+    @patch("app.requests.get")
+    @patch("app.fetch_soilgrids_wcs_layer")
+    def test_rest_layer_uses_median_and_source_scale(self, wcs_fallback, get):
+        response = Mock()
+        response.ok = True
+        response.json.return_value = {
+            "properties": {
+                "layers": [{
+                    "unit_measure": {"d_factor": 10},
+                    "depths": [{
+                        "label": "0-5cm",
+                        "values": {"Q0.5": 72},
+                    }],
+                }],
+            },
+        }
+        get.return_value = response
+
+        key, value = fetch_soilgrids_layer(
+            "phh2o", "ph", 10, "pH", 9.5, 77.6
+        )
+
+        self.assertEqual(key, "ph")
+        self.assertEqual(value["value"], 7.2)
+        self.assertEqual(value["retrieval_method"], "REST API Q0.5")
+        self.assertEqual(get.call_args.kwargs["params"]["value"], "Q0.5")
+        wcs_fallback.assert_not_called()
+
+    @patch("app.requests.get")
+    @patch("app.fetch_soilgrids_wcs_layer")
+    def test_rest_failure_falls_back_to_wcs(self, wcs_fallback, get):
+        response = Mock()
+        response.ok = False
+        response.status_code = 500
+        get.return_value = response
+        wcs_fallback.return_value = (
+            "silt",
+            {"value": 22.7, "retrieval_method": "OGC WCS fallback"},
+        )
+
+        result = fetch_soilgrids_layer(
+            "silt", "silt", 10, "%", 9.5, 77.6
+        )
+
+        self.assertEqual(result[1]["value"], 22.7)
+        wcs_fallback.assert_called_once_with(
+            "silt", "silt", 10, "%", 9.5, 77.6, "0-5cm"
+        )
+
+    def test_partial_soil_cache_expires_before_complete_cache(self):
+        latitude, longitude = 12.3456, 67.8901
+        cache_key = (round(latitude, 4), round(longitude, 4), "0-5cm")
+        SOIL_CACHE.pop(cache_key, None)
+
+        def partial_layer(_layer, prop_key, *_args):
+            return prop_key, {"value": 1.0 if prop_key == "silt" else None}
+
+        try:
+            with patch("app.fetch_soilgrids_layer", side_effect=partial_layer) as fetch:
+                first = fetch_soil_data_internal(latitude, longitude)
+                self.assertTrue(first["success"])
+                self.assertEqual(fetch.call_count, len(SOILGRIDS_PROPERTIES))
+                cache_time, payload = SOIL_CACHE[cache_key]
+                SOIL_CACHE[cache_key] = (cache_time - 301, payload)
+
+                fetch_soil_data_internal(latitude, longitude)
+
+                self.assertEqual(fetch.call_count, len(SOILGRIDS_PROPERTIES) * 2)
+        finally:
+            SOIL_CACHE.pop(cache_key, None)
+
 
 class TestDynamicLocationIntegration(unittest.TestCase):
     def setUp(self):

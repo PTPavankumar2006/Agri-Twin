@@ -22,6 +22,8 @@ class AgriTwinAuthTestSuite(unittest.TestCase):
     def setUp(self):
         app.config["TESTING"] = True
         app.config["SECRET_KEY"] = "test-secret-key-123"
+        self.supabase_auth_patcher = patch("app.SUPABASE_AUTH_ENABLED", False)
+        self.supabase_auth_patcher.start()
         self.client = app.test_client()
 
         # Mock OpenWeather to avoid network delays
@@ -42,6 +44,7 @@ class AgriTwinAuthTestSuite(unittest.TestCase):
 
     def tearDown(self):
         self.patcher.stop()
+        self.supabase_auth_patcher.stop()
 
     def test_01_public_page_and_protected_redirection(self):
         print("\n--- Test 01: Public vs Protected Routes ---")

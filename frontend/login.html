@@ -334,7 +334,7 @@
         <!-- Login Form -->
         <form id="loginForm" novalidate>
           <div class="mb-3">
-            <label class="form-label" for="identifier">
+            <label class="form-label" for="identifier" id="identifierLabel">
               Email / Mobile Number
             </label>
             <div class="input-wrapper">
@@ -426,8 +426,32 @@
       // Check if redirected after registration
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get("registered") === "1") {
-        showAlert("Account created successfully. Please log in.", false);
+        showAlert(
+          urlParams.get("verify") === "1"
+            ? "Account created. Confirm your email before signing in."
+            : "Account created successfully. Please log in.",
+          false,
+        );
       }
+
+      const identifierInput = document.getElementById("identifier");
+      const authConfigPromise = apiFetch("/api/auth/config")
+        .then((response) => {
+          if (!response.ok) throw new Error("Could not load authentication configuration.");
+          return response.json();
+        })
+        .then((config) => {
+          if (config.provider === "supabase") {
+            document.getElementById("identifierLabel").textContent = "Email Address";
+            identifierInput.type = "email";
+            identifierInput.placeholder = "Enter your email address";
+          }
+          return config;
+        })
+        .catch((error) => {
+          console.warn("Authentication configuration could not be loaded:", error);
+          return { provider: "local" };
+        });
 
       // Forgot Password Handler
       document
@@ -450,11 +474,16 @@
         e.preventDefault();
         alertBox.classList.add("d-none");
 
-        const identifier = document.getElementById("identifier").value.trim();
+        const authConfig = await authConfigPromise;
+        const identifier = identifierInput.value.trim();
         const password = passwordInput.value;
 
         if (!identifier || !password) {
-          showAlert("Invalid email/mobile number or password.");
+          showAlert("Enter your email/mobile number and password.");
+          return;
+        }
+        if (authConfig.provider === "supabase" && !identifier.includes("@")) {
+          showAlert("Enter the email address associated with your Supabase account.");
           return;
         }
 

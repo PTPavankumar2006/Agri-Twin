@@ -82,6 +82,8 @@ Copy `.env.example` to `backend/.env` and set values locally. Do not commit `.en
 | `SATELLITE_API_KEY` | Optional alternate satellite credential name supported by the backend. |
 | `ALLOWED_ORIGINS` | Comma-separated browser origins allowed to call the API. |
 | `FRONTEND_URL` | Optional frontend origin used when Flask redirects between pages. |
+| `SUPABASE_URL` | Optional Supabase project URL. Set with `SUPABASE_ANON_KEY` to use Supabase email/password authentication. |
+| `SUPABASE_ANON_KEY` | Supabase project anon/publishable key used by the backend Auth API. Never use a service-role key here. |
 
 Generate a session secret with:
 
@@ -90,6 +92,21 @@ python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
 API keys are only needed for the corresponding live integrations. Do not put secret keys in frontend JavaScript; browser code is public.
+
+### Supabase Authentication
+
+1. Create a Supabase project and copy its Project URL and anon/publishable key from **Project Settings → API**.
+2. Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` in `backend/.env` (both are required together). Leave both empty to use the existing SQLite authentication.
+3. In **Authentication → Sign In / Providers**, enable **Email**. In **Authentication → URL Configuration**, add the app's local and deployed URLs to the allowed redirect URLs, and configure the email confirmation policy to suit your deployment.
+4. Restart Flask. Registration and login then use Supabase Auth with email/password; new Supabase users are mapped to local SQLite farmer profiles so existing farm data remains app-managed.
+
+If Supabase reports `Invalid API key`, make sure the key belongs to the same project as `SUPABASE_URL` and replace it with that project's anon/publishable key.
+
+Supabase email confirmation may be enabled; in that case, users must confirm their email and then sign in before a local farmer profile is created. Existing SQLite accounts can be linked after a successful Supabase login only when the verified email matches. Supabase owns the password; the local database stores only a random unusable password hash for compatibility with the current profile schema.
+
+Supabase's default SMTP service is restricted to project-team email addresses and is rate-limited to 2 emails per hour. Configure a custom SMTP provider under **Authentication → Emails → SMTP Settings** before accepting signups from general users; the sender address must use a domain verified with that provider. Custom SMTP sending limits can be adjusted under **Authentication → Rate Limits**. For local testing without custom SMTP, use an email address that belongs to a project team member and avoid repeated signup attempts.
+
+Use the anon/publishable key only. Do not set or expose `SUPABASE_SERVICE_ROLE_KEY`; this integration does not need it. Keep all other provider credentials in `backend/.env` or your deployment secret manager, and rotate any credential that has been exposed.
 
 ## Database setup
 

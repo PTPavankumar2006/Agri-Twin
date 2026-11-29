@@ -42,6 +42,11 @@ if BACKEND_ENV_PATH.exists():
     load_dotenv(dotenv_path=BACKEND_ENV_PATH, override=True)
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").rstrip("/")
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
+if bool(SUPABASE_URL) != bool(SUPABASE_ANON_KEY):
+    raise RuntimeError("Set both SUPABASE_URL and SUPABASE_ANON_KEY, or leave both empty.")
+SUPABASE_AUTH_ENABLED = bool(SUPABASE_URL and SUPABASE_ANON_KEY)
 
 
 def apply_project_farm_location(farm_context):
@@ -348,6 +353,106 @@ def assets_files(filename):
 # -----------------------------------------------------------------------------
 # Farmer Authentication API Endpoints
 # -----------------------------------------------------------------------------
+def supabase_auth_request(endpoint, payload):
+    """Call Supabase Auth using the public anon key (never a service-role key)."""
+    try:
+        response = requests.post(
+            f"{SUPABASE_URL}/auth/v1/{endpoint}",
+            headers={
+                "apikey": SUPABASE_ANON_KEY,
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=12,
+        )
+    except requests.RequestException:
+        app.logger.exception("Supabase Auth request failed.")
+        return None, "Could not connect to the authentication provider. Please try again."
+
+    try:
+        data = response.json()
+    except ValueError:
+        data = {}
+    if not response.ok:
+        error_code = str(data.get("code") or data.get("error_code") or "").lower()
+        message = data.get("msg") or data.get("message") or data.get("error_description")
+        message_text = str(message or "").lower()
+        if error_code == "invalid_api_key" or (
+            response.status_code == 401 and "invalid api key" in message_text
+        ):
+            return None, (
+                "Supabase rejected the configured API key. Copy the anon or publishable "
+                "key from the same project as SUPABASE_URL into backend/.env, then restart "
+                "the app. Do not use a secret or service-role key."
+            )
+        if "error sending confirmation email" in message_text:
+            return None, (
+                "Supabase could not send the confirmation email. In Authentication > Emails "
+                "> SMTP Settings, set the sender address to an address on a domain verified "
+                "with your SMTP provider, and verify the SMTP settings are saved."
+            )
+        if (
+            error_code in {"over_email_send_rate_limit", "email_rate_limit_exceeded"}
+            or "email rate limit exceeded" in message_text
+        ):
+            return None, (
+                "Supabase's built-in email service has reached its sending limit "
+                "(currently 2 emails per hour). Wait for the limit to reset, avoid "
+                "re-registering an existing account, or configure custom SMTP under "
+                "Authentication > Emails > SMTP Settings. Custom SMTP sending limits "
+                "can be adjusted under Authentication > Rate Limits."
+            )
+        if (
+            error_code == "email_address_not_authorized"
+            or "email address not authorized" in message_text
+            or (
+                error_code != "email_provider_disabled"
+                and "e.c.p" in message_text
+                and ("not enabled" in message_text or "disabled" in message_text)
+            )
+        ):
+            return None, (
+                "Supabase's default email service only sends to project team addresses. "
+                "Configure custom SMTP under Authentication > Emails > SMTP Settings, "
+                "or test with an email address belonging to a project team member."
+            )
+        if error_code == "email_provider_disabled" or (
+            "email" in message_text
+            and "provider" in message_text
+            and ("not enabled" in message_text or "disabled" in message_text)
+        ):
+            return None, (
+                "Email/password authentication is disabled in Supabase. Enable the Email "
+                "provider under Authentication > Sign In / Providers, then retry."
+            )
+        return None, message or "The authentication provider rejected the request."
+    return data, None
+
+
+def sync_supabase_auth_user(user):
+    if not (
+        user.get("email_confirmed_at")
+        or user.get("confirmed_at")
+        or user.get("email_verified") is True
+    ):
+        return {
+            "success": False,
+            "error": "Confirm your Supabase email address before continuing.",
+        }
+    metadata = user.get("user_metadata") or {}
+    return db.sync_supabase_farmer(
+        supabase_user_id=user.get("id"),
+        name=metadata.get("name") or metadata.get("full_name") or "",
+        email=user.get("email"),
+        mobile=metadata.get("mobile"),
+    )
+
+
+@app.get("/api/auth/config")
+def api_auth_config():
+    return jsonify({"success": True, "provider": "supabase" if SUPABASE_AUTH_ENABLED else "local"})
+
+
 @app.post("/api/auth/register")
 def api_register():
     data = request.get_json(silent=True) or {}
@@ -355,6 +460,59 @@ def api_register():
     mobile = data.get("mobile")
     email = data.get("email")
     password = data.get("password")
+
+    if SUPABASE_AUTH_ENABLED:
+        name = (name or "").strip()
+        mobile = (mobile or "").strip()
+        email = (email or "").strip().lower()
+        if not name:
+            return jsonify({"success": False, "error": "Full name is required."}), 400
+        if not re.fullmatch(r"\d{10}", mobile):
+            return jsonify({"success": False, "error": "A valid 10-digit mobile number is required."}), 400
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return jsonify({"success": False, "error": "A valid email address is required for Supabase authentication."}), 400
+        if not password or len(password) < 6:
+            return jsonify({"success": False, "error": "Password must be at least 6 characters long."}), 400
+
+        auth_data, error = supabase_auth_request(
+            "signup",
+            {
+                "email": email,
+                "password": password,
+                "data": {"name": name, "mobile": mobile},
+            },
+        )
+        if error:
+            return jsonify({"success": False, "error": error}), 400
+        user = auth_data.get("user")
+        if not user and auth_data.get("id"):
+            user = auth_data
+        user = user or {}
+        access_token = auth_data.get("access_token")
+        if not user.get("id"):
+            return jsonify({"success": False, "error": "Supabase did not return a user identity."}), 502
+
+        farmer = None
+        if access_token:
+            result = sync_supabase_auth_user(user)
+            if not result.get("success"):
+                return jsonify(result), 400
+            farmer = result["farmer"]
+            session["farmer_id"] = farmer["id"]
+            session.permanent = True
+        return jsonify({
+            "success": True,
+            "message": (
+                "Registration successful."
+                if access_token
+                else "Check your email to confirm your account, then sign in."
+            ),
+            "farmer": farmer,
+            "has_farm": False,
+            "farm": None,
+            "requires_email_confirmation": not bool(access_token),
+            "redirect_to": f"{FRONTEND_URL}/dashboard.html",
+        }), 201
 
     result = db.create_farmer(name=name, mobile=mobile, password=password, email=email)
     if result.get("success"):
@@ -378,6 +536,39 @@ def api_login():
     data = request.get_json(silent=True) or {}
     identifier = data.get("identifier")
     password = data.get("password")
+
+    if SUPABASE_AUTH_ENABLED:
+        email = (identifier or "").strip().lower()
+        if not email or "@" not in email:
+            return jsonify({
+                "success": False,
+                "error": "Enter the email address associated with your Supabase account.",
+            }), 400
+        auth_data, error = supabase_auth_request(
+            "token?grant_type=password",
+            {"email": email, "password": password},
+        )
+        if error:
+            return jsonify({"success": False, "error": error}), 401
+        user = auth_data.get("user") or {}
+        if not user.get("id"):
+            return jsonify({"success": False, "error": "Supabase did not return a user identity."}), 502
+        result = sync_supabase_auth_user(user)
+        if not result.get("success"):
+            return jsonify(result), 400
+        farmer = result["farmer"]
+        session["farmer_id"] = farmer["id"]
+        session.permanent = True
+        farm = db.get_farm_by_farmer_id(farmer["id"])
+        return jsonify({
+            "success": True,
+            "message": "Authentication successful.",
+            "user": farmer,
+            "farmer": farmer,
+            "has_farm": farm is not None,
+            "farm": farm,
+            "redirect_to": f"{FRONTEND_URL}/dashboard.html",
+        }), 200
 
     result = db.authenticate_farmer(
         identifier=identifier,
@@ -1114,7 +1305,7 @@ def get_system_status():
             },
             "soilgrids": {
                 **sg_res,
-                "source": "ISRIC SoilGrids 2.0 (OGC WCS)",
+                "source": SOILGRIDS_SOURCE,
             },
             "sentinel2": {
                 **s2_res,
@@ -2199,8 +2390,11 @@ SOILGRIDS_PROPERTIES = [
     ("wv0033", "water_content_33kpa", 10.0, "%", "Volumetric water content at field capacity (33 kPa)"),
 ]
 
+SOILGRIDS_REST_URL = "https://rest.isric.org/soilgrids/v2.0/properties/query"
+SOILGRIDS_SOURCE = "ISRIC SoilGrids 2.0 (REST API with OGC WCS fallback)"
 SOIL_CACHE = {}  # (round_lat, round_lon, depth) -> (timestamp, data)
-SOIL_CACHE_TTL = 3600  # 1 hour cache
+SOIL_CACHE_TTL = 3600
+SOIL_PARTIAL_CACHE_TTL = 300
 
 
 def classify_soil_texture(sand, silt, clay):
@@ -2246,13 +2440,13 @@ def classify_soil_texture(sand, silt, clay):
         return "Clay Loam"
 
 
-def fetch_soilgrids_layer(layer_name, prop_key, scale_factor, unit, lat, lon, depth="0-5cm"):
+def fetch_soilgrids_wcs_layer(layer_name, prop_key, scale_factor, unit, lat, lon, depth="0-5cm"):
     """
-    Fetch a single soil layer from ISRIC SoilGrids OGC WCS and extract the pixel value.
+    Fetch a single soil layer from ISRIC SoilGrids OGC WCS as a fallback.
     """
     try:
         url = f"https://maps.isric.org/mapserv?map=/map/{layer_name}.map"
-        delta = 0.015
+        delta = 0.001
         bbox = f"{lon - delta},{lat - delta},{lon + delta},{lat + delta}"
         params = {
             "SERVICE": "WCS",
@@ -2261,8 +2455,8 @@ def fetch_soilgrids_layer(layer_name, prop_key, scale_factor, unit, lat, lon, de
             "COVERAGE": f"{layer_name}_{depth}_mean",
             "CRS": "EPSG:4326",
             "BBOX": bbox,
-            "WIDTH": "10",
-            "HEIGHT": "10",
+            "WIDTH": "1",
+            "HEIGHT": "1",
             "FORMAT": "GEOTIFF_INT16",
         }
         res = requests.get(url, params=params, timeout=15)
@@ -2278,6 +2472,7 @@ def fetch_soilgrids_layer(layer_name, prop_key, scale_factor, unit, lat, lon, de
                     "scale_factor": scale_factor,
                     "unit": unit,
                     "layer": layer_name,
+                    "retrieval_method": "OGC WCS fallback",
                 }
     except Exception as exc:
         app.logger.warning(f"Error fetching SoilGrids layer {layer_name}: {exc}")
@@ -2288,7 +2483,73 @@ def fetch_soilgrids_layer(layer_name, prop_key, scale_factor, unit, lat, lon, de
         "scale_factor": scale_factor,
         "unit": unit,
         "layer": layer_name,
+        "retrieval_method": "Unavailable",
     }
+
+
+def fetch_soilgrids_layer(layer_name, prop_key, scale_factor, unit, lat, lon, depth="0-5cm"):
+    """Fetch a SoilGrids median estimate, falling back to WCS if REST is unavailable."""
+    try:
+        response = requests.get(
+            SOILGRIDS_REST_URL,
+            params={
+                "lon": lon,
+                "lat": lat,
+                "property": layer_name,
+                "depth": depth,
+                "value": "Q0.5",
+            },
+            timeout=15,
+        )
+        if response.ok:
+            response_layer = response.json()["properties"]["layers"][0]
+            depth_data = next(
+                (
+                    item
+                    for item in response_layer.get("depths", [])
+                    if item.get("label") == depth
+                ),
+                None,
+            )
+            raw_value = (depth_data or {}).get("values", {}).get("Q0.5")
+            unit_data = response_layer.get("unit_measure") or {}
+            response_scale = unit_data.get("d_factor")
+            if (
+                isinstance(raw_value, (int, float))
+                and not isinstance(raw_value, bool)
+                and raw_value != -32768
+            ):
+                if not isinstance(response_scale, (int, float)) or response_scale <= 0:
+                    response_scale = scale_factor
+                return prop_key, {
+                    "raw_value": raw_value,
+                    "value": round(raw_value / response_scale, 2),
+                    "scale_factor": response_scale,
+                    "unit": unit,
+                    "layer": layer_name,
+                    "retrieval_method": "REST API Q0.5",
+                }
+            app.logger.warning(
+                "SoilGrids REST layer %s had no %s value; trying WCS fallback.",
+                layer_name,
+                depth,
+            )
+        else:
+            app.logger.warning(
+                "SoilGrids REST layer %s returned HTTP %s; trying WCS fallback.",
+                layer_name,
+                response.status_code,
+            )
+    except (requests.RequestException, IndexError, KeyError, TypeError, ValueError) as exc:
+        app.logger.warning(
+            "SoilGrids REST layer %s failed; trying WCS fallback: %s",
+            layer_name,
+            exc,
+        )
+
+    return fetch_soilgrids_wcs_layer(
+        layer_name, prop_key, scale_factor, unit, lat, lon, depth
+    )
 
 
 def fetch_soil_data_internal(latitude: float, longitude: float, depth: str = "0-5cm") -> Dict[str, Any]:
@@ -2296,14 +2557,20 @@ def fetch_soil_data_internal(latitude: float, longitude: float, depth: str = "0-
     now = time.time()
     if cache_key in SOIL_CACHE:
         cache_time, cached_payload = SOIL_CACHE[cache_key]
-        if now - cache_time < SOIL_CACHE_TTL:
+        property_details = cached_payload.get("properties_detail", {})
+        has_all_layers = all(
+            property_details.get(prop_key, {}).get("value") is not None
+            for _, prop_key, _, _, _ in SOILGRIDS_PROPERTIES
+        )
+        cache_ttl = SOIL_CACHE_TTL if has_all_layers else SOIL_PARTIAL_CACHE_TTL
+        if now - cache_time < cache_ttl:
             app.logger.info(f"Serving soil data from cache for {cache_key}")
             return cached_payload
 
     app.logger.info(f"Fetching ISRIC SoilGrids telemetry for lat={latitude:.6f}, lon={longitude:.6f}, depth={depth}")
     
     soil_properties = {}
-    with ThreadPoolExecutor(max_workers=len(SOILGRIDS_PROPERTIES)) as executor:
+    with ThreadPoolExecutor(max_workers=min(3, len(SOILGRIDS_PROPERTIES))) as executor:
         futures = [
             executor.submit(fetch_soilgrids_layer, layer_name, prop_key, scale_factor, unit, latitude, longitude, depth)
             for (layer_name, prop_key, scale_factor, unit, _) in SOILGRIDS_PROPERTIES
@@ -2317,7 +2584,7 @@ def fetch_soil_data_internal(latitude: float, longitude: float, depth: str = "0-
         return {
             "success": False,
             "error": "Soil data is temporarily unavailable for these coordinates.",
-            "source": "ISRIC SoilGrids 2.0 (OGC WCS)",
+            "source": SOILGRIDS_SOURCE,
             "latitude": round(latitude, 6),
             "longitude": round(longitude, 6),
             "depth": "0-5 cm",
@@ -2337,7 +2604,7 @@ def fetch_soil_data_internal(latitude: float, longitude: float, depth: str = "0-
 
     payload = {
         "success": True,
-        "source": "ISRIC SoilGrids 2.0 (OGC WCS)",
+        "source": SOILGRIDS_SOURCE,
         "source_type": "external",
         "data_type": "Modelled Spatial Soil Predictions",
         "spatial_resolution": "~250 m",
@@ -2362,7 +2629,7 @@ def fetch_soil_data_internal(latitude: float, longitude: float, depth: str = "0-
         "disclaimer": "ISRIC SoilGrids provides spatially modelled predictions at ~250m resolution. Soil temperature, EC, available phosphorus (P), and available potassium (K) require direct field sensors or laboratory soil testing.",
     }
 
-    SOIL_CACHE[cache_key] = (now, payload)
+    SOIL_CACHE[cache_key] = (time.time(), payload)
     return payload
 
 
@@ -2414,7 +2681,7 @@ def get_soil():
                 farmer_id=farmer_id,
                 soil_data={**s_data, "texture_class": payload.get("texture_class"), "depth": payload.get("depth", "0-5 cm")},
                 source_type="external",
-                source_name="ISRIC SoilGrids 2.0 (OGC WCS)",
+                source_name=SOILGRIDS_SOURCE,
                 collected_at=payload.get("retrieved_at"),
             )
         measured_rows = db.get_farm_soil_measurements(current_farm["id"], limit=1, source_type="measured")

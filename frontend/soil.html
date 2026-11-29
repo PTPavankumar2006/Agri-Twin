@@ -768,8 +768,11 @@
           const phEl = document.getElementById("soilPh");
           const phStatusEl = document.getElementById("soilPhStatus");
           if (phEl) phEl.textContent = phVal !== null ? phVal.toFixed(2) : "--";
-          if (phStatusEl && phVal !== null) {
-            if (phVal < 6.0) {
+          if (phStatusEl) {
+            if (phVal === null) {
+              phStatusEl.textContent = "Unavailable from SoilGrids";
+              phStatusEl.className = "metric-status-sub text-muted fw-semibold";
+            } else if (phVal < 6.0) {
               phStatusEl.textContent = "Acidic (Lime Supplementation May Help)";
               phStatusEl.className =
                 "metric-status-sub text-warning fw-semibold";
@@ -790,8 +793,11 @@
           const socStatusEl = document.getElementById("soilSocStatus");
           if (socEl)
             socEl.textContent = socVal !== null ? socVal.toFixed(2) : "--";
-          if (socStatusEl && socVal !== null) {
-            if (socVal >= 20.0) {
+          if (socStatusEl) {
+            if (socVal === null) {
+              socStatusEl.textContent = "Unavailable from SoilGrids";
+              socStatusEl.className = "metric-status-sub text-muted fw-semibold";
+            } else if (socVal >= 20.0) {
               socStatusEl.textContent = "High Organic Matter (> 20 g/kg)";
               socStatusEl.className =
                 "metric-status-sub text-success fw-semibold";
@@ -814,8 +820,11 @@
           const cecStatusEl = document.getElementById("soilCecStatus");
           if (cecEl)
             cecEl.textContent = cecVal !== null ? cecVal.toFixed(1) : "--";
-          if (cecStatusEl && cecVal !== null) {
-            if (cecVal >= 20.0) {
+          if (cecStatusEl) {
+            if (cecVal === null) {
+              cecStatusEl.textContent = "Unavailable from SoilGrids";
+              cecStatusEl.className = "metric-status-sub text-muted fw-semibold";
+            } else if (cecVal >= 20.0) {
               cecStatusEl.textContent = "High Nutrient Retention Capacity";
             } else if (cecVal >= 10.0) {
               cecStatusEl.textContent = "Moderate Nutrient Retention";

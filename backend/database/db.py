@@ -7,6 +7,7 @@ Uses secure Werkzeug password hashing (scrypt / pbkdf2) and parameterized SQL qu
 import os
 import sqlite3
 import datetime
+import secrets
 from pathlib import Path
 from typing import Optional, Dict, Any, List, Tuple
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -35,9 +36,19 @@ def init_db():
                     email TEXT UNIQUE,
                     mobile TEXT UNIQUE NOT NULL,
                     password_hash TEXT NOT NULL,
+                    supabase_user_id TEXT,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
+            """)
+            farmer_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(farmers)")
+            }
+            if "supabase_user_id" not in farmer_columns:
+                conn.execute("ALTER TABLE farmers ADD COLUMN supabase_user_id TEXT")
+            conn.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_farmers_supabase_user_id
+                ON farmers(supabase_user_id)
             """)
 
             # 2. Farms Table
@@ -357,6 +368,89 @@ def create_farmer(name: str, mobile: str, password: str, email: Optional[str] = 
             }
     except sqlite3.IntegrityError as e:
         return {"success": False, "error": f"Account registration error: {str(e)}"}
+    finally:
+        conn.close()
+
+
+def sync_supabase_farmer(
+    supabase_user_id: str,
+    name: str,
+    email: str,
+    mobile: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Map a verified Supabase identity to the local farmer profile."""
+    supabase_user_id = (supabase_user_id or "").strip()
+    name = (name or "").strip()
+    email = (email or "").strip().lower()
+    mobile = (mobile or "").strip()
+    if not supabase_user_id or not email:
+        return {"success": False, "error": "Supabase did not return a valid user identity."}
+
+    conn = get_db_connection()
+    try:
+        with conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id, name, email, mobile FROM farmers WHERE supabase_user_id = ?",
+                (supabase_user_id,),
+            )
+            row = cursor.fetchone()
+            if row:
+                return {"success": True, "farmer": dict(row)}
+
+            cursor.execute(
+                "SELECT id, name, email, mobile, supabase_user_id FROM farmers WHERE LOWER(email) = ?",
+                (email,),
+            )
+            row = cursor.fetchone()
+            if row:
+                if row["supabase_user_id"] and row["supabase_user_id"] != supabase_user_id:
+                    return {"success": False, "error": "This email is already linked to another account."}
+                conn.execute(
+                    "UPDATE farmers SET supabase_user_id = ? WHERE id = ?",
+                    (supabase_user_id, row["id"]),
+                )
+                return {
+                    "success": True,
+                    "farmer": {
+                        "id": row["id"],
+                        "name": row["name"],
+                        "email": row["email"],
+                        "mobile": row["mobile"],
+                    },
+                }
+
+            if not name or not mobile or len(mobile) < 10:
+                return {
+                    "success": False,
+                    "error": "Farmer name and a valid mobile number are required to create the local profile.",
+                }
+            cursor.execute("SELECT id FROM farmers WHERE mobile = ?", (mobile,))
+            if cursor.fetchone():
+                return {"success": False, "error": "This mobile number is already linked to another account."}
+
+            # Supabase owns the password; this random, unusable local hash only
+            # satisfies the legacy SQLite schema for farmer profiles.
+            password_hash = generate_password_hash(secrets.token_urlsafe(48))
+            cursor.execute(
+                """
+                INSERT INTO farmers (name, email, mobile, password_hash, supabase_user_id)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (name, email, mobile, password_hash, supabase_user_id),
+            )
+            farmer_id = cursor.lastrowid
+            return {
+                "success": True,
+                "farmer": {
+                    "id": farmer_id,
+                    "name": name,
+                    "email": email,
+                    "mobile": mobile,
+                },
+            }
+    except sqlite3.IntegrityError:
+        return {"success": False, "error": "This Supabase account is already linked to a farmer profile."}
     finally:
         conn.close()
 

@@ -347,7 +347,7 @@
             </div>
             <div class="col-12 col-sm-6">
               <label class="form-label" for="email">
-                Email <span class="text-muted">(Optional)</span>
+                Email <span class="text-muted" id="emailOptional">(Optional)</span>
               </label>
               <div class="input-wrapper">
                 <i class="fas fa-envelope input-icon-left"></i>
@@ -448,6 +448,26 @@
         alertBox.classList.remove("d-none");
       }
 
+      const emailInput = document.getElementById("email");
+      const authConfigPromise = apiFetch("/api/auth/config")
+        .then((response) => {
+          if (!response.ok) throw new Error("Could not load authentication configuration.");
+          return response.json();
+        })
+        .then((config) => {
+          if (config.provider === "supabase") {
+            emailInput.required = true;
+            emailInput.type = "email";
+            document.getElementById("emailOptional").hidden = true;
+            document.querySelector('label[for="email"]').textContent = "Email Address";
+          }
+          return config;
+        })
+        .catch((error) => {
+          console.warn("Authentication configuration could not be loaded:", error);
+          return { provider: "local" };
+        });
+
       // 3. Register Form Submit
       const registerForm = document.getElementById("registerForm");
       const registerBtn = document.getElementById("registerBtn");
@@ -458,9 +478,10 @@
         e.preventDefault();
         alertBox.classList.add("d-none");
 
+        const authConfig = await authConfigPromise;
         const name = document.getElementById("fullName").value.trim();
         const mobile = document.getElementById("mobile").value.trim();
-        const email = document.getElementById("email").value.trim();
+        const email = emailInput.value.trim();
         const password = passwordInput.value;
         const confirmPassword =
           document.getElementById("confirmPassword").value;
@@ -472,6 +493,11 @@
 
         if (!mobile || !/^\d{10}$/.test(mobile)) {
           showAlert("Please enter a valid 10-digit mobile number.");
+          return;
+        }
+
+        if (authConfig.provider === "supabase" && !email) {
+          showAlert("Email address is required for Supabase authentication.");
           return;
         }
 
@@ -504,12 +530,10 @@
           const data = await res.json();
 
           if (res.ok && data.success) {
-            showAlert(
-              "Account created successfully. Redirecting to login...",
-              false,
-            );
+            showAlert(data.message || "Account created successfully. Redirecting to login...", false);
             setTimeout(() => {
-              window.location.href = "login.html?registered=1";
+              const verify = data.requires_email_confirmation ? "&verify=1" : "";
+              window.location.href = `login.html?registered=1${verify}`;
             }, 600);
           } else {
             showAlert(
